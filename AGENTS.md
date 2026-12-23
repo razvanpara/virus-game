@@ -32,10 +32,11 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 | `scripts/data/missions.gd` | Story missions 2 to 8 as data; the step keys are documented at the top |
 | `scripts/settings.gd` | Player preferences (`user://settings.cfg`), separate from the save |
 | `scripts/data/mats.gd` | Shared material and mesh caches. Always go through these. |
-| `scripts/world/` | `city.gd` (ground, rivers, bridges, the Hill, navmesh, `places`, portals), `quarter_*.gd` and `confluence.gd` (the rest of the map), `seal.gd` (bridge barriers), `barricade.gd` (checkpoint barriers), `door.gd`, `interactable.gd`, `atmosphere.gd` |
+| `scripts/world/` | `city.gd` (ground, rivers, bridges, the Hill, navmesh, `places`, portals), `quarter_*.gd` and `confluence.gd` (the rest of the map), `seal.gd` (bridge barriers), `barricade.gd` (checkpoint barriers), `door.gd`, `interactable.gd`, `atmosphere.gd`, `kit.gd` (detailed street things and facades made in code, one mesh each) |
 | `scripts/actors/` | `person.gd` (every body and its AI), `figure.gd` (looks, poses), `car.gd` |
 | `scripts/player/` | `player.gd` (the virus: infect, eject, dormancy, drive, shoot), `camera_rig.gd` |
 | `scripts/systems/` | `night_shift.gd` (mission 1), `story.gd` (missions 2 to 8, endings), `company.gd` (trace, Hunters, drones, Burners), `bargains.gd`, `population.gd` (spawns, Panic effects), `voice.gd` |
+| `assets/` | CC0 people, cars, animals, trees and benches, already converted, and `furniture/` made by `tools/furniture.py`. Sources and licences in `assets/CREDITS.md`; converter in `tools/import_models.gd` |
 | `scripts/ui/` | `hud.gd` (all UI and modals), `overlay.gd` (drawn markers, minimap) |
 
 ## How it fits together
@@ -58,19 +59,28 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 - **Bargain:** entry in `Hosts.BARGAINS`, referenced by the host's `bargain`. Steps use `use` (press) or `stay` (seconds). Special rewards go in `Bargains._advance()`.
 - **Aftermath:** give the host an `after` block (keys documented at the top of `hosts.gd`): new job, look, routine, and what they say. `Population` swaps them in an hour after the Graft, out of sight, and on load. A routine step may have `yaw`.
 - **Graft effect:** give it an id, then check `Game.has_graft(id)` where it applies.
-- **Building:** `_block()` for solid ones, `_enterable()` plus `_inner()` and `_door()` for interiors.
+- **Clothes:** `Figure.OUTFITS` maps a job to an outfit; a look may set `outfit` itself. Colours come from `coat`, `cap`, `hair`, `skin`. A new woman's first name goes in `Figure.WOMEN`, or she gets a man's body.
+- **Building:** `_block()` for solid ones, `_enterable()` plus `_inner()` and `_door()` for interiors. `City._dress_buildings()` then hangs balconies, ledges, a parapet and roof clutter on every one, clear of its signs. `flats = false` means pilasters instead of balconies.
+- **Furniture:** a piece in `tools/furniture.py` (Blender; run it and `tools/pack_furniture.gd`, commands at the top), placed with `City._furnish(piece, pos, footprint, yaw)`. Model it to fill the footprint, front to +Z.
+- **Street thing:** a static function in `Kit` that returns one cached mesh, placed with `City._thing(pos, footprint, mesh)`, which also makes it solid. `Kit.LIT` parts glow.
 
 ## Rules and traps
 
 - **Every scripted chase needs an entry in `_test_chases`.** It plays them as a slow player with no healing and fails if health drops under 30.
 - A step with `need` can never softlock: `Story._ensure()` spawns a replacement when everybody with that access is dead. Add new tags there.
+- Nothing long may hang over a place people walk: from this camera it reads as a beam across the screen. Pipes run low, along walls.
 - An awning or roof hides anyone north of it. People the player must see stand south or east of cover.
 - Traffic further than 130 m from the player is asleep; people further than 75 m tick at 10 Hz.
 - The Hunter must stay escapable: `_tick_hunt` paces it between the host's walk and sprint, it staggers after each blow, and Bite throws it off. The `hunter` test part plays the chase as a slow, walking or cornered player. A bot that plays perfectly proves nothing about fairness.
+- Find routes with `City.path()`, never `NavigationServer3D.map_get_path()`: its search limit is smaller than the city, and long walks end short.
 - Colliders must be made with `City._solid()` or `_prop()`: they also feed the navmesh. There is no other bake input.
 - Cars and `Barricade`s are solid but **not** in the navmesh: they are in `Game.obstacles`, and `Person.steer_around()` walks people round them. Anything solid placed while the game runs must register there too, or people will walk into it forever. Bots in tests steer with the same function.
 - Thin uprights (lamps, stall poles) use `City._post()`. Anything lower than 1.3 m stops bodies but not sight.
 - People are soft to each other (`around_people()`), so nobody can be trapped by a crowd.
+- Imported models carry their colours in the vertices: `shaders/paint.gdshader` explains the slots. Tint with `set_instance_shader_parameter("slot1", colour)`, never with a new material. `Kit` meshes use the same material. People and animals use `Mats.living()`, which adds a faint outline at night.
+- `Kit.CELL` and the window grid in `shaders/facade.gdshader` must match, or ledges miss their windows. Anything added to a building goes in its `meshes` with `Mats.detail()`, so it fades with the walls.
+- `Figure.animate()` steps the walk cycle itself (the player is in manual mode), so people who are not ticked cost nothing. Poses are limb directions in `Figure.LIMBS`, laid over the clip.
+- `Car._wheels` order is left front, left rear, right front, right rear.
 - Everything moves on y = 0. No gravity, no slopes.
 - The camera yaw is locked and looks north-west, so **only south and east faces are ever visible**. Put signs there.
 - The basement is at x = -300, off the street map. Use `City.in_basement()`.

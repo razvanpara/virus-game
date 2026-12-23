@@ -13,15 +13,15 @@ static func build(c: City) -> void:
 	c._block(o.x - 68, -53, o.x - 42, -42, 27, panel[0], 0.45)
 	c._block(o.x - 36, -53, o.x - 11, -42, 27, panel[1], 0.45)
 	c._sign("14", Vector3(o.x - 23, 6.4, -41.8), Color("9be3a0"), 110)
-	c._prop(Vector3(o.x - 23, 0, -41.7), Vector3(2.2, 2.4, 0.4), Color("3f7a55"))
+	c._thing(Vector3(o.x - 23, 0, -41.7), Vector3(2.2, 2.4, 0.4), Kit.doorway(Color("4a9468")))
 	c._light(Vector3(o.x - 23, 3, -39.6), Color("ffd9a0"), 2.2, 8)
 	c._block(o.x - 71, -36, o.x - 61, -12, 24, panel[2], 0.45)
 	# Playground
 	for p in [[-44, -28], [-38, -22], [-30, -30]]:
-		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(2.6, 0.5, 0.3), Color("b8573a"))
-	c._prop(o + Vector3(-34, 0, -17), Vector3(0.3, 2.6, 3.4), Color("4a6f8f"))
-	c._prop(o + Vector3(-31, 0, -17), Vector3(0.3, 2.6, 3.4), Color("4a6f8f"))
-	Mats.add_box(c, o + Vector3(-32.5, 2.6, -17), Vector3(3.3, 0.2, 0.2), Mats.solid(Color("4a6f8f")))
+		c._furnish("seesaw", o + Vector3(p[0], 0, p[1]), Vector3(2.6, 0.5, 0.3))
+	c._furnish("swing", o + Vector3(-32.5, 0, -17))
+	for x in [-34.0, -31.0]:
+		c._solid(o.x + x - 0.15, -18.7, o.x + x + 0.15, -15.3, 1.0)
 	c._bench(o.x - 26, -22)
 	c._bench(o.x - 48, -18)
 	# School
@@ -30,22 +30,19 @@ static func build(c: City) -> void:
 	c._sign("SCHOOL No. 9", Vector3(o.x + 37, 4.2, -23.7), Color("ffe0a0"), 84)
 	for i in 3:
 		for k in 2:
-			c._prop(o + Vector3(24 + i * 10, 0, -41 + k * 6), Vector3(4, 0.7, 1.2), Color("7a5a3a"))
+			c._furnish("desks_school", o + Vector3(24 + i * 10, 0, -41 + k * 6), Vector3(4, 0.7, 1.2))
 	c._light(o + Vector3(30, 3, -35), Color("fff0d0"), 2.0, 13)
 	c._light(o + Vector3(48, 3, -35), Color("fff0d0"), 2.0, 13)
 	for i in 6:   # garages: a Burner nest hides in the last one
-		c._prop(o + Vector3(14 + i * 7.6, 0, -13), Vector3(6.6, 2.8, 5), Color("6a5648") if i % 2 else Color("566068"))
+		c._furnish("garage_brown" if i % 2 else "garage_grey", o + Vector3(14 + i * 7.6, 0, -13), Vector3(6.6, 2.8, 5))
 	# Sunday Market
 	var cloth := [Color("a8483a"), Color("3f7a78"), Color("b08a3a"), Color("5a5f8f")]
 	for i in 5:
 		for k in 3:
 			var p := o + Vector3(-62 + i * 11, 0, 17 + k * 11)
-			c._prop(p, Vector3(4.6, 0.9, 1.4), Color("6b4a2c"))
-			Mats.add_box(c, p + Vector3(0, 2.5, -0.5), Vector3(5.2, 0.12, 2.8), Mats.solid(cloth[(i + k) % 4]))
+			c._thing(p, Vector3(4.6, 0.9, 1.4), Kit.stall(cloth[(i + k) % 4], cloth[(i * 2 + k + 1) % 4]))
 			for x in [-2.4, 2.4]:
-				Mats.add_box(c, p + Vector3(x, 1.25, -1.7), Vector3(0.08, 2.5, 0.08), Mats.solid(Color("2d2f31")))
 				c._post(p.x + x, p.z - 1.7)
-			Mats.add_box(c, p + Vector3(0, 1.0, 0), Vector3(3.6, 0.25, 0.9), Mats.solid(cloth[(i * 2 + k + 1) % 4]))
 	for p in [[-51, 22], [-29, 22], [-40, 34]]:
 		c._light(o + Vector3(p[0], 3.2, p[1]), Color("ffc27a"), 2.4, 12)
 	for i in 6:   # strings of bulbs between the rows
@@ -55,13 +52,12 @@ static func build(c: City) -> void:
 	for p in [[-35, -24], [-18, -34], [-60, -39], [6, -28]]:
 		c._light(o + Vector3(p[0], 4.2, p[1]), Color("ffb06a"), 2.8, 15)
 	for p in [[-52, -39.6], [-14, -39.6], [-59, -8], [10, 12]]:   # bins and drifts by the stairwells
-		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(1.8, 1.2, 1.1), Color("3f5a48"))
+		c._thing(o + Vector3(p[0], 0, p[1]), Vector3(1.8, 1.2, 1.1), Kit.dumpster())
 	c._sign("SUNDAY MARKET, EVERY DAY", o + Vector3(-40, 4.6, 46), Color("ffd27a"), 80)
 	# Tram depot
 	c._enterable(o.x + 14, 14, o.x + 60, 42, 8, Color("6d6a5e"), {"s": [[o.x + 24, 5.0], [o.x + 48, 5.0]], "n": [[o.x + 36, 3.0]]}, Color("4c4f50"), 0.1)
 	for x in [24, 36, 48]:
-		c._prop(o + Vector3(x, 0, 26), Vector3(2.6, 3.0, 12), Color("a23c32") if x != 36 else Color("b9a15a"))
-		Mats.add_box(c, o + Vector3(x, 1.9, 26), Vector3(2.7, 0.9, 11), Mats.solid(Color("12181c"), 0.1))
+		c._thing(o + Vector3(x, 0, 26), Vector3(2.6, 3.0, 12), Kit.tram(Color("a23c32") if x != 36 else Color("b9a15a")))
 	c._sign("TRAM DEPOT  ·  LINE 9", o + Vector3(36, 5.4, 42.3), Color("ffcf7a"), 80)
 	c._light(o + Vector3(30, 4, 34), Color("ffe6bd"), 2.4, 15)
 	# South strip: chapel and churchyard, the rehab clinic
@@ -70,25 +66,25 @@ static func build(c: City) -> void:
 	for i in 7:
 		for k in 2:
 			var g := o + Vector3(-44 + i * 5, 0, 78 + k * 8)
-			c._prop(g, Vector3(0.8, 1.0, 0.25), Color("72787b"))
+			c._thing(g, Vector3(0.8, 1.0, 0.25), Kit.gravestone(Vector3(0.8, 1.0, 0.25)))
 	c._light(o + Vector3(-34, 1.4, 88.5), Color("ffb36b"), 1.6, 6)
 	c._enterable(o.x + 18, 70, o.x + 46, 88, 7, Color("7f8f8a"), {"n": [[o.x + 32, 2.4]], "s": [[o.x + 32, 2.4]]}, Color("98a29c"), 0.5)
 	c._door(Vector3(o.x + 32, 0, 70), 2.4, true, [], "Clinic")
 	c._door(Vector3(o.x + 32, 0, 88), 2.4, true, [], "Clinic")
 	c._sign("ST. ANNA CLINIC. NO QUESTIONS.", Vector3(o.x + 32, 4, 88.3), Color("a8f0d8"), 60)
-	c._prop(o + Vector3(24, 0, 79), Vector3(1.2, 1.0, 5), Color("b7c2bf"))
+	c._furnish("reception_clinic", o + Vector3(24, 0, 79), Vector3(1.2, 1.0, 5), PI / 2.0)
 	c._light(o + Vector3(32, 3, 79), Color("e4f4ec"), 2.4, 14)
 	for r in [[-60, -98, -32, -80], [-24, -98, 6, -80], [16, -98, 44, -80], [54, -98, 90, -80], [88, -66, 108, -30], [88, -20, 108, 12], [88, 22, 108, 54], [60, 72, 96, 92]]:
 		c._block(o.x + r[0], r[1], o.x + r[2], r[3], 18 + (absi(int(r[0])) * 3) % 12, panel[absi(int(r[1])) % 4], 0.45)
 	# Squats along the Mora
 	for p in [[-101, -50], [-101, -40], [-96, -30], [-101, 30], [-97, 40]]:
-		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(4, 2.1, 3.4), Color("5a4a3a"))
-		Mats.add_box(c, o + Vector3(p[0], 2.2, p[1]), Vector3(4.6, 0.12, 4), Mats.solid(Color("4a6a78")))
+		c._furnish("shack", o + Vector3(p[0], 0, p[1]), Vector3(4, 2.1, 3.4))
 	c._light(o + Vector3(-97.5, 0.9, -45), Color("ff7a2a"), 3.0, 8)
-	Mats.add_box(c, o + Vector3(-97.5, 0.35, -45), Vector3(0.8, 0.7, 0.8), Mats.glow(Color("ff6a2a"), 1.8))
+	c._furnish("drum_rust", o + Vector3(-97.5, 0, -45)).scale = Vector3(0.8, 0.75, 0.8)   # a fire in a drum
+	Mats.add_box(c, o + Vector3(-97.5, 0.88, -45), Vector3(0.42, 0.1, 0.42), Mats.glow(Color("ff6a2a"), 2.4)).rotation.y = 0.5
 	c._post(o.x - 97.5, o.z - 45, 0.4)
-	for z in [-37.5, 11.0]:
-		Mats.add_box(c, o + Vector3(-4, 3.8, z), Vector3(136, 0.5, 0.5), Mats.solid(Color("8a8f8c"), 0.5))
+	for x in [-46, -9, 30, 71]:
+		c._heating(o.x + x, -79.2, 24.0)
 	_apartment(c)
 	c.portal(o + Vector3(-23, 0, -40.4), APARTMENT + Vector3(6.6, 0, 4), "Climb to the sixth floor", "Go back down")
 	c.places.merge({
@@ -111,10 +107,14 @@ static func _apartment(c: City) -> void:
 	c._inner(false, a.x - 8, a.z - 6, a.z + 6, [], paper)
 	c._inner(false, a.x + 8, a.z - 6, a.z + 6, [], paper)
 	c._inner(false, a.x - 3, a.z - 6, a.z + 6, [[a.z - 1.5, 1.8]], paper)
-	c._prop(a + Vector3(-1, 0, 3.4), Vector3(2, 0.8, 1.2), Color("5b3f28"))
-	c._prop(a + Vector3(4.6, 0, -4.8), Vector3(5, 1.0, 1), Color("b9b29c"))
-	c._prop(a + Vector3(-6, 0, 3.8), Vector3(2.4, 0.6, 3.4), Color("6f4a52"))
-	c._prop(a + Vector3(-7.2, 0, -5), Vector3(0.9, 0.7, 0.9), Color("a98a5a"))
+	c._furnish("table_home", a + Vector3(-1, 0, 3.4), Vector3(2, 0.8, 1.2))
+	c._furnish("kitchen", a + Vector3(4.6, 0, -4.8), Vector3(5, 1.0, 1))
+	c._furnish("bed_double", a + Vector3(-6, 0, 3.8), Vector3(2.4, 0.6, 3.4))
+	c._furnish("nightstand", a + Vector3(-7.2, 0, -5), Vector3(0.9, 0.7, 0.9))
+	c._furnish("rug", a + Vector3(3.6, 0.05, 1.2))
+	c._furnish("sofa", a + Vector3(3.6, 0, 5.2), Vector3(2.0, 0.8, 0.9), PI)
+	c._furnish("television", a + Vector3(7.5, 0, 1.2), Vector3(0.6, 0.9, 1.5), -PI / 2.0)
+	c._furnish("plant", a + Vector3(7.3, 0, 5.3), Vector3(0.9, 1.0, 0.9))
 	Mats.add_box(c, a + Vector3(1, 1.0, -5.9), Vector3(2.2, 0.8, 0.1), Mats.glow(Color("6f86a8"), 0.7))
 	c._light(a + Vector3(1.5, 2.6, 1), Color("ffcf8a"), 2.4, 9)
 	c._light(a + Vector3(-5.6, 2.4, -1), Color("ffb870"), 1.6, 7)

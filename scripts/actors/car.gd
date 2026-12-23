@@ -4,13 +4,15 @@ extends CharacterBody3D
 ## Also drives itself around a loop when it is traffic.
 
 const TYPES := {
-	"sedan": {"colors": ["7b2f2c", "39495a", "8d8f88", "50583f", "a08a4c"], "h": 0.62, "max": 17.0},
-	"taxi": {"colors": ["d8a628"], "h": 0.62, "max": 18.0},
-	"van": {"colors": ["8b9296", "5a4b3c"], "h": 1.15, "max": 14.5},
-	"police": {"colors": ["2c4168"], "h": 0.62, "max": 20.0},
-	"ambulance": {"colors": ["d9dcd8"], "h": 1.25, "max": 17.0},
+	"sedan": {"colors": ["a03c36", "4f6d8c", "a9aba3", "6d7a55", "b89c54"], "max": 17.0},
+	"taxi": {"colors": ["d8a628"], "max": 18.0},
+	"van": {"colors": ["a3abaf", "7d674f"], "max": 14.5},
+	"police": {"colors": ["38568c"], "max": 20.0},
+	"ambulance": {"colors": ["d9dcd8"], "max": 17.0},
 }
 
+## The model for each kind.
+const MODELS := {"sedan": ["sedan", "hatch"], "taxi": ["taxi"], "van": ["van"], "police": ["police"], "ambulance": ["ambulance"]}
 const REVERSE := 6.5
 const SIZE := Vector3(1.8, 1.4, 4.1)
 
@@ -50,31 +52,24 @@ func setup(kind_: String, seed_ := 0) -> void:
 	add_child(s)
 	_model = Node3D.new()
 	add_child(_model)
-	var paint := Mats.solid(Color(t.colors[seed_ % t.colors.size()]), 0.35)
-	var glass := Mats.solid(Color("10161b"), 0.1)
-	Mats.add_box(_model, Vector3(0, 0.62, 0), Vector3(1.85, 0.6, 4.2), paint)
-	var long_ := kind in ["van", "ambulance"]
-	var cz := 0.35 if long_ else 0.25
-	var cl := 3.2 if long_ else 2.1
-	Mats.add_box(_model, Vector3(0, 0.9 + t.h / 2, cz), Vector3(1.6, t.h, cl), glass if not long_ else paint)
-	Mats.add_box(_model, Vector3(0, 0.92 + t.h, cz), Vector3(1.5, 0.08, cl - 0.25), paint)
-	if long_:
-		Mats.add_box(_model, Vector3(0, 1.3, cz - cl / 2 - 0.02), Vector3(1.4, 0.55, 0.1), glass)
-	for x in [-0.86, 0.86]:
-		for z in [-1.35, 1.35]:
-			var w := Mats.add_box(_model, Vector3(x, 0.34, z), Vector3(0.24, 0.66, 0.66), Mats.solid(Color("121315")))
-			_wheels.append(w)
-	for x in [-0.62, 0.62]:
-		Mats.add_box(_model, Vector3(x, 0.68, -2.11), Vector3(0.38, 0.18, 0.06), Mats.glow(Color("fff2cf"), 2.0))
-		Mats.add_box(_model, Vector3(x, 0.7, 2.11), Vector3(0.34, 0.16, 0.06), Mats.glow(Color("d8281c"), 1.4))
+	var names: Array = MODELS[kind]
+	var shape: Node3D = load("res://assets/cars/%s.scn" % names[(seed_ / t.colors.size() + seed_) % names.size()]).instantiate()
+	_model.add_child(shape)
+	for m: MeshInstance3D in shape.get_children():
+		m.material_override = Mats.paint(1.0)
+		m.set_instance_shader_parameter("slot1", Color(t.colors[seed_ % t.colors.size()]))
+		if m.name != "Body":
+			_wheels.append(m)     # left front, left rear, right front, right rear
+	var ends: Array = shape.get_meta("ends")
+	for x in [-0.6, 0.6]:
+		Mats.add_box(_model, Vector3(x, 0.62, ends[0]), Vector3(0.3, 0.13, 0.08), Mats.glow(Color("fff2cf"), 2.0))
+		Mats.add_box(_model, Vector3(x, 0.66, ends[1]), Vector3(0.3, 0.12, 0.08), Mats.glow(Color("d8281c"), 1.4))
+	var top: float = shape.get_meta("top")
 	match kind:
-		"taxi": Mats.add_box(_model, Vector3(0, 1.72, 0.2), Vector3(0.6, 0.18, 0.25), Mats.glow(Color("ffd85a"), 1.6))
-		"police":
-			Mats.add_box(_model, Vector3(-0.3, 1.7, 0.2), Vector3(0.5, 0.16, 0.25), Mats.glow(Color("3a7dff"), 2.6))
-			Mats.add_box(_model, Vector3(0.3, 1.7, 0.2), Vector3(0.5, 0.16, 0.25), Mats.glow(Color("ff3a2c"), 2.6))
+		"taxi": Mats.add_box(_model, Vector3(0, top - 0.06, 0.2), Vector3(0.5, 0.14, 0.2), Mats.glow(Color("ffd85a"), 1.6))
 		"ambulance":
-			Mats.add_box(_model, Vector3(0, 1.2, 0.6), Vector3(1.66, 0.25, 2.4), Mats.solid(Color("c8402f")))
-			Mats.add_box(_model, Vector3(0, 2.3, -0.8), Vector3(1.1, 0.16, 0.25), Mats.glow(Color("3a7dff"), 2.4))
+			for x in [-0.35, 0.35]:
+				Mats.add_box(_model, Vector3(x, top + 0.02, -0.8), Vector3(0.45, 0.12, 0.2), Mats.glow(Color("3a7dff"), 2.4))
 
 
 func _enter_tree() -> void:

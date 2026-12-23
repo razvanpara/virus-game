@@ -311,13 +311,17 @@ func _raise_checkpoints() -> void:
 		checkpoints.append(n)
 		var across := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
 		for k in [-1, 1]:
-			var bar := Mats.add_box(n, across * 5.9 * k + Vector3(0, 0.6, 0), Vector3(0.5, 1.1, 0.5) + across * 1.4, Mats.solid(Color("d9d3c4")))
-			Mats.add_box(bar, Vector3(0, 0.15, 0), Vector3(0.54, 0.25, 0.54) + across * 1.4, Mats.solid(Color("c8402f")))
+			var bar := MeshInstance3D.new()
+			bar.mesh = Kit.barrier(1.9)
+			bar.material_override = Mats.paint()
+			bar.position = across * 5.9 * k
+			bar.rotation.y = PI / 2.0 if along_x else 0.0
+			n.add_child(bar)
 			var wall := Barricade.new()
 			wall.setup(Vector3(0.5, 1.1, 0.5) + across * 1.4)
 			wall.position = across * 5.9 * k
 			n.add_child(wall)
-			Mats.add_box(n, across * 5.9 * k + Vector3(0, 1.35, 0), Vector3(0.2, 0.2, 0.2), Mats.glow(Color("ff4a30"), 4.0))
+			Mats.add_box(n, across * 5.9 * k + Vector3(0, 1.12, 0), Vector3(0.2, 0.2, 0.2), Mats.glow(Color("ff4a30"), 4.0))
 			var c := spawn(Hosts.soldier(rng) if Game.panic_level >= 5 else Hosts.cop(rng), Game.city.snap(site + across * 4.3 * k))
 			c.pinned = true
 			c.act = "idle"

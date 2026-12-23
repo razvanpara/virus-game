@@ -98,8 +98,16 @@ func _tour() -> void:
 	Game.bargains.active.clear()
 	Game.population._drop_checkpoints()
 	Game.story._start_t = INF
-	for k in ["block14", "playground", "selin_front", "depot", "clinic", "own_grave", "squat", "apt_table", "works_gate", "vat2", "cell30", "rail", "canteen",
-			"ministry_gate", "ministry_desk", "lindqvist_front", "yard", "dock_b", "anchor", "culture_door", "culture_hall", "vault_mid", "tank_near"]:
+	var stops := ["block14", "playground", "selin_front", "depot", "clinic", "own_grave", "squat", "apt_table", "works_gate", "vat2", "cell30", "rail", "canteen",
+			"ministry_gate", "ministry_desk", "lindqvist_front", "yard", "dock_b", "anchor", "culture_door", "culture_hall", "vault_mid", "tank_near"]
+	for k in only:   # any other place can be asked for by name
+		if p.has(k) and k not in stops:
+			stops.append(k)
+	if "grate" in only:
+		await _at(Game.city.grates[0] + Vector3(0.4, 0, 1.3), "grate", 1.0)
+	if "pipes" in only:
+		await _at(Vector3(-16, 0, -78.5), "pipes", 1.0)
+	for k: String in stops:
 		if not only.is_empty() and k not in only:
 			continue
 		pl.body.vitality = pl.body.vitality_max

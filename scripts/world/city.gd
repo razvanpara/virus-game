@@ -29,6 +29,9 @@ var places := {}
 var buildings: Array[Dictionary] = []  ## {rect, height, meshes, inside}
 var doors: Array[Door] = []
 var grates: Array[Vector3] = []
+var _grate_t := 0.0
+var _route := NavigationPathQueryParameters3D.new()
+var _found := NavigationPathQueryResult3D.new()
 var lamps: Array[OmniLight3D] = []
 var seals: Array[Seal] = []
 var causeway_gate: StaticBody3D
@@ -65,6 +68,7 @@ func build() -> void:
 	QuarterZavod.build(self)
 	QuarterPort.build(self)
 	Confluence.build(self)
+	_dress_buildings()
 	add_child(_world)
 	_bake()
 	_make_portals()
@@ -81,7 +85,12 @@ func clear_line(a: Vector3, b: Vector3) -> bool:
 
 
 func path(from: Vector3, to: Vector3) -> PackedVector3Array:
-	return NavigationServer3D.map_get_path(get_world_3d().navigation_map, from, to, true)
+	_route.map = get_world_3d().navigation_map
+	_route.start_position = from
+	_route.target_position = to
+	_route.path_search_max_polygons = 0   # the default gives up after 4096, and the city has more
+	NavigationServer3D.query_path(_route, _found)
+	return _found.path
 
 
 func snap(pos: Vector3) -> Vector3:
@@ -165,10 +174,29 @@ func _prop(pos: Vector3, size: Vector3, c: Color, collide := true) -> MeshInstan
 	return m
 
 
-func _block(x1: float, z1: float, x2: float, z2: float, h: float, c: Color, lit := 0.3) -> void:
+## Puts a Kit mesh where a _prop of `size` would stand, with the same collision.
+func _thing(pos: Vector3, size: Vector3, mesh: Mesh, yaw := 0.0, collide := true) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = Mats.paint()
+	m.position = pos
+	m.rotation.y = yaw
+	add_child(m)
+	if collide:
+		_solid(pos.x - size.x / 2, pos.z - size.z / 2, pos.x + size.x / 2, pos.z + size.z / 2, size.y)
+	return m
+
+
+## A piece from assets/furniture, solid over `size`. Models are built to stand in exactly that space.
+func _furnish(piece: String, pos: Vector3, size := Vector3.ZERO, yaw := 0.0) -> MeshInstance3D:
+	return _thing(pos, size, load("res://assets/furniture/%s.res" % piece), yaw, size != Vector3.ZERO)
+
+
+## `flats` have balconies; anything else has pilasters.
+func _block(x1: float, z1: float, x2: float, z2: float, h: float, c: Color, lit := 0.3, flats := true) -> void:
 	var m := Mats.add_box(self, Vector3((x1 + x2) / 2, h / 2, (z1 + z2) / 2), Vector3(x2 - x1, h, z2 - z1), Mats.facade(c, true, lit))
 	_solid(x1, z1, x2, z2)
-	buildings.append({"rect": Rect2(x1, z1, x2 - x1, z2 - z1), "height": h, "meshes": [m], "inside": false, "stump": true, "fade": 1.0})
+	buildings.append({"rect": Rect2(x1, z1, x2 - x1, z2 - z1), "height": h, "meshes": [m], "inside": false, "stump": true, "fade": 1.0, "colour": c, "flats": flats and h > 13.0})
 	m.set_instance_shader_parameter("stump", 1.1)
 
 
@@ -225,7 +253,37 @@ func _enterable(x1: float, z1: float, x2: float, z2: float, h: float, c: Color, 
 			var pos := Vector3(o[0], (2.4 + h) / 2, fixed) if along_x else Vector3(fixed, (2.4 + h) / 2, o[0])
 			shell.append(Mats.add_box(self, pos, Vector3(o[1], h - 2.4, 0.3) if along_x else Vector3(0.3, h - 2.4, o[1]), mat))
 	shell.append(Mats.add_box(self, Vector3((x1 + x2) / 2, h, (z1 + z2) / 2), Vector3(x2 - x1 + 0.4, 0.3, z2 - z1 + 0.4), mat))
-	buildings.append({"rect": Rect2(x1, z1, x2 - x1, z2 - z1), "height": h, "meshes": shell, "inside": true, "fade": 1.0})
+	buildings.append({"rect": Rect2(x1, z1, x2 - x1, z2 - z1), "height": h, "meshes": shell, "inside": true, "fade": 1.0, "colour": c, "flats": false})
+
+
+## Once every sign is up: hang the balconies, ledges and roof clutter around them.
+func _dress_buildings() -> void:
+	var signs := []
+	for l in get_children():
+		if l is Label3D:
+			signs.append(l)
+	for b in buildings:
+		if not b.has("colour"):
+			continue
+		var r: Rect2 = b.rect
+		var keep := []
+		for l: Label3D in signs:
+			var half: float = l.text.length() * l.font_size * l.pixel_size * 0.3
+			var p := l.position
+			if p.x > r.position.x - 2.0 and p.x < r.end.x + 2.0 and absf(p.z - r.end.y) < 2.5:
+				keep.append([true, p.x, p.y, half])
+			if p.z > r.position.y - 2.0 and p.z < r.end.y + 2.0 and absf(p.x - r.end.x) < 2.5:
+				keep.append([false, p.z, p.y, half])
+		var m := MeshInstance3D.new()
+		m.mesh = Kit.facade(r, b.height, b.colour, b.flats, keep)
+		m.material_override = Mats.detail()
+		add_child(m)
+		if b.has("stump"):
+			m.set_instance_shader_parameter("stump", 1.1)
+		b.meshes.append(m)
+		for w: MeshInstance3D in b.meshes:
+			w.set_instance_shader_parameter("rect", Vector4(r.position.x, r.position.y, r.end.x, r.end.y))
+			w.set_instance_shader_parameter("top", b.height)
 
 
 func _door(pos: Vector3, width: float, along_x: bool, tags: Array, label: String) -> Door:
@@ -252,9 +310,8 @@ func _light(pos: Vector3, c: Color, energy: float, range_: float) -> OmniLight3D
 
 
 func _lamp(x: float, z: float, toward: Vector2) -> void:
-	Mats.add_box(self, Vector3(x, 2.6, z), Vector3(0.14, 5.2, 0.14), Mats.solid(Color("2c3034")))
+	_thing(Vector3(x, 0, z), Vector3.ZERO, Kit.lamp(), atan2(toward.x, toward.y), false)
 	_post(x, z)
-	Mats.add_box(self, Vector3(x + toward.x * 0.8, 5.2, z + toward.y * 0.8), Vector3(0.3 + absf(toward.x) * 1.5, 0.12, 0.3 + absf(toward.y) * 1.5), Mats.glow(Color("ffa04a"), 1.6))
 	var l := _light(Vector3(x + toward.x * 1.3, 4.7, z + toward.y * 1.3), Color("ff9a3d"), 3.6, 15.0)
 	l.omni_attenuation = 0.6   # wide pools rather than hot spots
 	lamps.append(l)
@@ -282,18 +339,18 @@ func _sign(text: String, pos: Vector3, c: Color, size := 64, yaw := 0.0) -> Labe
 
 func _tree(x: float, z: float) -> void:
 	var s := _rng.randf_range(0.8, 1.3)
-	Mats.add_box(self, Vector3(x, 1.4 * s, z), Vector3(0.24, 2.8 * s, 0.24), Mats.solid(Color("2b2420")))
-	for i in 5:
-		var b := Mats.add_box(self, Vector3(x, (2.0 + i * 0.45) * s, z), Vector3(0.1, 1.9 * s, 0.1), Mats.solid(Color("332b27")))
-		b.rotation = Vector3(_rng.randf_range(0.4, 1.0), i * 1.26 + _rng.randf(), 0)
-		b.position += b.basis.y * 0.8
+	var kind := _rng.randi() % Kit.TREES.size()
+	var m := _thing(Vector3(x, 0, z), Vector3.ZERO, load("res://assets/world/%s.res" % Kit.TREES[kind]), _rng.randf() * TAU, false)
+	m.scale = Vector3.ONE * s
+	for i in 8:
+		_rng.randf()   # keeps every later random placement where it was
 	_solid(x - 0.2, z - 0.2, x + 0.2, z + 0.2)
 
 
-func _bench(x: float, z: float, along_x := true) -> void:
+## Opens to the south, or to the east when not along_x; `flip` turns it round.
+func _bench(x: float, z: float, along_x := true, flip := false) -> void:
 	var s := Vector3(1.8, 0.12, 0.5) if along_x else Vector3(0.5, 0.12, 1.8)
-	Mats.add_box(self, Vector3(x, 0.45, z), s, Mats.solid(Color("5b4632")))
-	Mats.add_box(self, Vector3(x, 0.2, z), s * Vector3(0.8, 3.4, 0.6), Mats.solid(Color("3b3d40")))
+	_thing(Vector3(x, 0, z), Vector3.ZERO, load("res://assets/world/bench.res"), (0.0 if along_x else PI / 2.0) + (PI if flip else 0.0), false)
 	_solid(x - s.x / 2, z - s.z / 2, x + s.x / 2, z + s.z / 2, 0.6)
 
 
@@ -429,7 +486,7 @@ func _campus() -> void:
 	gate_boom.position = Vector3(-44.5, 1.0, -8.65)
 	add_child(gate_boom)
 	Mats.add_box(gate_boom, Vector3(4.5, 0, 0), Vector3(9.0, 0.16, 0.16), Mats.solid(Color("d2523a")))
-	_prop(Vector3(-49, 0, -11), Vector3(2.4, 2.6, 2.4), Color("6a7880"))
+	_thing(Vector3(-49, 0, -11), Vector3(2.4, 2.6, 2.4), Kit.kiosk(Vector3(2.4, 2.6, 2.4), Color("6a7880")))
 	_enterable(-62, -54, -18, -26, 15, Color("71858f"), {"s": [[-40.0, 2.6]]}, Color("7f878b"), 0.18)
 	_sign("MERIDIAN BIOSCIENCES", Vector3(-40, 5.2, -25.7), Color("9fe8d8"), 110)
 	_sign("Caring, professionally.", Vector3(-40, 3.6, -25.7), Color("cfdad8"), 48)
@@ -444,27 +501,23 @@ func _campus() -> void:
 	_inner(false, -30, -38, -26, [[-32.0, 1.8]])
 	_inner(true, -38, -30, -18, [])
 	# Guard room, lockers, office, lobby
-	_prop(Vector3(-59.6, 0, -28), Vector3(1, 0.8, 2.6), Color("4b3a2c"))
-	Mats.add_box(self, Vector3(-59.7, 1.1, -28), Vector3(0.1, 0.5, 1.6), Mats.glow(Color("7fb8d8"), 1.4))
-	Mats.add_box(self, Vector3(-57.9, 0.3, -29), Vector3(0.7, 0.5, 0.7), Mats.solid(Color("22262a")))
+	_furnish("desk_guard", Vector3(-59.6, 0, -28), Vector3(1, 0.8, 2.6), PI / 2.0)
+	_furnish("chair_office", Vector3(-57.9, 0, -29), Vector3.ZERO, PI / 2.0)
+	_furnish("coat_rack", Vector3(-61.3, 0, -30.6))
 	for i in 7:
-		_prop(Vector3(-61.4, 0, -52.6 + i * 1.5), Vector3(0.7, 1.9, 1.2), Color("5d7480"))
+		_furnish("lockers", Vector3(-61.4, 0, -52.6 + i * 1.5), Vector3(0.7, 1.9, 1.2), PI / 2.0)
 	Mats.add_box(self, Vector3(-61.0, 1.2, -46.6), Vector3(0.06, 0.4, 0.4), Mats.glow(Color("ffd27a"), 1.0))
-	_prop(Vector3(-55, 0, -49), Vector3(3, 0.5, 0.7), Color("5b4632"))
-	_prop(Vector3(-24, 0, -30.4), Vector3(3, 0.8, 1.2), Color("5b4632"))
-	Mats.add_box(self, Vector3(-24, 1.1, -30.2), Vector3(1.0, 0.6, 0.08), Mats.glow(Color("8fc9e8"), 1.4))
-	_prop(Vector3(-44, 0, -41.4), Vector3(1.4, 1.7, 0.7), Color("7c2f2a"))
-	_prop(Vector3(-37, 0, -34), Vector3(4, 1.0, 1.2), Color("9aa5a8"))
-	for x in [-48.0, -48.0]:
-		_prop(Vector3(x, 0, -28), Vector3(0.9, 1.1, 0.9), Color("3f5a3c"))
+	_furnish("bench_locker", Vector3(-55, 0, -49), Vector3(3, 0.5, 0.7))
+	_furnish("desk_3", Vector3(-24, 0, -30.4), Vector3(3, 0.8, 1.2), PI)
+	_furnish("vending", Vector3(-44, 0, -41.4), Vector3(1.4, 1.7, 0.7))
+	_furnish("reception_4", Vector3(-37, 0, -34), Vector3(4, 1.0, 1.2))
+	_furnish("plant", Vector3(-48, 0, -28), Vector3(0.9, 1.1, 0.9))
 	# Lab
 	for x in [-42.0, -26.0]:
-		_prop(Vector3(x, 0, -48), Vector3(4, 0.9, 1.4), Color("c3cccf"))
-		Mats.add_box(self, Vector3(x, 1.15, -48), Vector3(3, 0.4, 0.5), Mats.glow(Color("6fe39a"), 0.8))
-	_prop(Vector3(-32, 0, -53), Vector3(3.2, 1.2, 0.8), Color("2f383d"))
-	Mats.add_box(self, Vector3(-32, 1.55, -53.1), Vector3(2.6, 0.9, 0.1), Mats.glow(Color("63e59a"), 1.8))
+		_furnish("bench_lab", Vector3(x, 0, -48), Vector3(4, 0.9, 1.4))
+	_furnish("console", Vector3(-32, 0, -53), Vector3(3.2, 1.2, 0.8))
 	for z in [-52.0, -49.5]:
-		_prop(Vector3(-19.4, 0, z), Vector3(1.6, 2.2, 1.6), Color("43565a"))
+		_furnish("tank", Vector3(-19.4, 0, z), Vector3(1.6, 2.2, 1.6))
 	_light(Vector3(-56, 3, -31), Color("8fb7d6"), 1.6, 9)
 	_light(Vector3(-56, 3, -46), Color("c4d2d8"), 1.6, 9)
 	_light(Vector3(-41, 3.2, -33), Color("dce8ea"), 2.2, 13)
@@ -488,14 +541,14 @@ func _hospital() -> void:
 	_door(Vector3(40, 0, -40), 1.8, true, ["medical"], "Operating room: medical staff")
 	_door(Vector3(54, 0, -40), 1.8, true, ["medical", "police"], "Archive: medical staff or police")
 	for x in [19.0, 23.0, 27.0]:
-		_prop(Vector3(x, 0, -51.8), Vector3(1.2, 0.55, 2.4), Color("cfd6d8"))
-		Mats.add_box(self, Vector3(x, 0.62, -52.6), Vector3(0.8, 0.14, 0.5), Mats.solid(Color("eef1f2")))
-	_prop(Vector3(40, 0, -49), Vector3(1.0, 0.9, 2.4), Color("5c9a94"))
-	Mats.add_box(self, Vector3(40, 1.0, -49), Vector3(0.7, 0.2, 1.7), Mats.solid(Color("dfe6e4")))
+		_furnish("bed_hospital", Vector3(x, 0, -51.8), Vector3(1.2, 0.55, 2.4))
+	_furnish("table_operating", Vector3(40, 0, -49), Vector3(1.0, 0.9, 2.4))
+	_furnish("lamp_surgical", Vector3(39.1, 0, -50.4))
+	_furnish("trolley", Vector3(38.6, 0, -48.4))
 	for z in [-52.5, -49.5, -46.5]:
-		_prop(Vector3(50, 0, z), Vector3(2, 1.8, 0.7), Color("6b7276"))
-	_prop(Vector3(56, 0, -53), Vector3(3, 0.8, 1), Color("5b4632"))
-	_prop(Vector3(38, 0, -34), Vector3(5, 1.1, 1.2), Color("b7c2bf"))
+		_furnish("shelf_files", Vector3(50, 0, z), Vector3(2, 1.8, 0.7))
+	_furnish("desk_archive", Vector3(56, 0, -53), Vector3(3, 0.8, 1))
+	_furnish("reception_5", Vector3(38, 0, -34), Vector3(5, 1.1, 1.2))
 	for x in [20.0, 23.0, 26.0, 52.0, 55.0]:
 		_bench(x, -28.5)
 	_bench(50.6, -39.3)   # outside the archive: people wait here for a neurologist
@@ -513,10 +566,10 @@ func _hospital() -> void:
 func _southwest() -> void:
 	_slab(-72, 8, -8, 62, 0.045, Mats.ground(Color("3d4040"), 0.55))
 	# Opera House: a landmark that has been about to reopen since 1987.
-	_block(-68, 12, -42, 33, 16, Color("7d705e"), 0.03)
+	_block(-68, 12, -42, 33, 16, Color("7d705e"), 0.03, false)
 	Mats.add_box(self, Vector3(-55, 17.5, 22), Vector3(16, 3.4, 13), Mats.solid(Color("5f7a68")))
 	for i in 6:
-		_prop(Vector3(-65 + i * 4, 0, 36), Vector3(1.1, 9, 1.1), Color("9b8e78"))
+		_thing(Vector3(-65 + i * 4, 0, 36), Vector3(1.1, 9, 1.1), Kit.column(9, 1.1))
 	Mats.add_box(self, Vector3(-55, 9.4, 34.8), Vector3(24, 1, 4), Mats.solid(Color("8c7f6a")))
 	_slab(-68, 33, -42, 38.6, 0.16, Mats.solid(Color("807868")))
 	_sign("OPERA: CLOSED FOR RENOVATION", Vector3(-55, 10.9, 37.2), Color("e6d3a0"), 80)
@@ -524,10 +577,10 @@ func _southwest() -> void:
 	_enterable(-32, 12, -12, 28, 6.5, Color("6b4a3a"), {"n": [[-22.0, 2.2]]}, Color("5a4231"), 0.6)
 	_door(Vector3(-22, 0, 12), 2.2, true, [], "Bar")
 	buildings.back()["extra"] = [_sign("ZLATÁ KRYSA", Vector3(-15, 7.6, 25), Color("ffb84a"), 96, PI / 4)]   # the camera never sees north faces
-	_prop(Vector3(-22, 0, 25), Vector3(12, 1.1, 0.9), Color("6b4a2c"))
+	_furnish("bar_12", Vector3(-22, 0, 25), Vector3(12, 1.1, 0.9))
 	for x in [-29.0, -25.0, -18.0, -15.0]:
-		_prop(Vector3(x, 0, 17.5), Vector3(1.2, 0.75, 1.2), Color("4c3524"))
-	Mats.add_box(self, Vector3(-22, 1.6, 27.6), Vector3(12, 0.5, 0.2), Mats.glow(Color("e08a35"), 1.2))
+		_furnish("table_bar", Vector3(x, 0, 17.5), Vector3(1.2, 0.75, 1.2))
+	_furnish("backbar_12", Vector3(-22, 0, 27.6))
 	_light(Vector3(-27, 3, 19), Color("ff9d4a"), 2.4, 10)
 	_light(Vector3(-17, 3, 21), Color("ff8a3a"), 2.4, 10)
 	_light(Vector3(-22, 3.2, 9.5), Color("ffb84a"), 1.8, 7)
@@ -543,7 +596,7 @@ func _southwest() -> void:
 		_bench(p[0], p[1])
 	for p in [[-64, 45], [-64, 52], [-64, 59], [-58, 59], [-26, 45], [-28, 60], [-46, 60]]:
 		_tree(p[0], p[1])
-	_prop(Vector3(-18, 0, 55), Vector3(4, 2.7, 3), Color("3f6b68"))
+	_thing(Vector3(-18, 0, 55), Vector3(4, 2.7, 3), Kit.kiosk(Vector3(4, 2.7, 3), Color("4a7f7a")))
 	Mats.add_box(self, Vector3(-20.1, 1.6, 55), Vector3(0.1, 0.9, 2.2), Mats.glow(Color("ffd08a"), 1.4))
 	_sign("KIOSK", Vector3(-17.5, 3.3, 56.6), Color("ffe0a0"), 60, PI / 4)
 	_light(Vector3(-22, 2.6, 55), Color("ffc47a"), 2.0, 7)
@@ -559,23 +612,23 @@ func _southeast() -> void:
 	var trim := Mats.add_box(self, Vector3(49, 5, 18), Vector3(16.3, 0.35, 11.3), Mats.glow(Color("ff5a3c"), 1.4))
 	buildings.append({"rect": Rect2(41, 12.5, 16, 11), "height": 5.4, "meshes": [canopy], "extra": [trim], "inside": false, "canopy": true, "fade": 1.0})
 	for x in [45.0, 53.0]:
-		_prop(Vector3(x, 0, 18), Vector3(0.9, 1.7, 1.6), Color("d8503a"))
-		_prop(Vector3(x, 0, 21.8), Vector3(0.4, 5, 0.4), Color("9aa2a0"))
+		_thing(Vector3(x, 0, 18), Vector3(0.9, 1.7, 1.6), Kit.pump())
+		_thing(Vector3(x, 0, 21.8), Vector3(0.4, 5, 0.4), Kit.column(5, 0.4))
 	_block(60, 13, 70, 25, 4.5, Color("a39a86"), 0.95)
 	_sign("DRUŽBA PETROL", Vector3(65, 5.6, 25), Color("ff7a5a"), 90, PI / 4)
 	_light(Vector3(45, 4.3, 17), Color("fff0d8"), 3.2, 11)
 	_light(Vector3(54, 4.3, 18), Color("fff0d8"), 3.2, 11)
 	# Payphone
-	_prop(Vector3(28, 0, 10.6), Vector3(1.0, 2.3, 0.8), Color("35506b"))
+	_thing(Vector3(28, 0, 10.6), Vector3(1.0, 2.3, 0.8), Kit.payphone())
 	Mats.add_box(self, Vector3(28, 1.4, 10.15), Vector3(0.6, 0.8, 0.06), Mats.glow(Color("9fd0ff"), 1.2))
 	_light(Vector3(28, 2.4, 9.2), Color("9fd0ff"), 1.8, 5)
 	# Police station
 	_enterable(12, 40, 34, 58, 9, Color("5c6675"), {"s": [[22.0, 2.4]]}, Color("6b6f70"), 0.5)
 	_door(Vector3(22, 0, 58), 2.4, true, [], "Police station")
 	_sign("POLICIJA", Vector3(22, 3.8, 58.4), Color("8fb8ff"), 96)
-	_prop(Vector3(22, 0, 51.5), Vector3(6, 1.1, 0.9), Color("4b4f55"))
-	_prop(Vector3(20, 0, 43.4), Vector3(2.6, 0.8, 1.2), Color("5b4632"))
-	_prop(Vector3(26, 0, 43.4), Vector3(2.6, 0.8, 1.2), Color("5b4632"))
+	_furnish("reception_police", Vector3(22, 0, 51.5), Vector3(6, 1.1, 0.9))
+	_furnish("desk_police", Vector3(20, 0, 43.4), Vector3(2.6, 0.8, 1.2))
+	_furnish("desk_police", Vector3(26, 0, 43.4), Vector3(2.6, 0.8, 1.2))
 	_inner(false, 29, 40, 48, [])
 	_inner(true, 48, 29, 34, [[31.5, 1.6]])
 	_light(Vector3(19, 3, 47), Color("cfdcea"), 2.0, 12)
@@ -609,13 +662,12 @@ func _outskirts() -> void:
 		for gz in [86, 91, 97]:
 			if absi(gx - 50) < 3:
 				continue
-			var stone := Mats.add_box(self, Vector3(gx, 0.45, gz), Vector3(0.8, 0.9 + _rng.randf() * 0.5, 0.2), Mats.solid(Color("72787b")))
+			var stone := _thing(Vector3(gx, 0, gz), Vector3.ZERO, Kit.gravestone(Vector3(0.8, 0.9 + snappedf(_rng.randf() * 0.5, 0.1), 0.2)), 0.0, false)
 			stone.rotation.z = _rng.randf_range(-0.08, 0.08)
 			_solid(gx - 0.4, gz - 0.15, gx + 0.4, gz + 0.15)
-	var birch := Mats.add_box(self, Vector3(64.5, 2.5, 90), Vector3(0.3, 5, 0.3), Mats.solid(Color("dcdcd2")))
-	birch.rotation.z = 0.05
+	_thing(Vector3(64.5, 0, 90), Vector3.ZERO, load("res://assets/world/birch_a.res"), 0.6, false)
 	_solid(64.3, 89.8, 64.7, 90.2)
-	_bench(62, 93.3)
+	_bench(62, 93.3, true, true)   # facing the grave
 	_light(Vector3(62, 1.2, 92), Color("ffb36b"), 1.4, 5)
 	_lamp(50, 83, Vector2(0, 1))
 	# Embankment
@@ -624,9 +676,14 @@ func _outskirts() -> void:
 			_tree(98, z)
 	for z in [-30, 30]:
 		_bench(103, z, false)
-	# Overhead heating pipes along the north street
-	for z in [-80.6, -81.4]:
-		Mats.add_box(self, Vector3(0, 3.6, z), Vector3(170, 0.5, 0.5), Mats.solid(Color("8a8f8c"), 0.5))
+	# Heating pipes at the foot of the northern blocks
+	for x in [-91, -50, -16, 27, 68]:
+		_heating(x, -82.1, 26.0)
+
+
+## Kept low and against a wall: hung over a street, they would hide whoever walks under them.
+func _heating(x: float, z: float, length: float) -> void:
+	_thing(Vector3(x, 0, z), Vector3(length, 1.0, 1.0), Kit.heating(length))
 
 
 func _basement() -> void:
@@ -641,20 +698,18 @@ func _basement() -> void:
 	_inner(true, -3, o.x - 20, o.x + 12, [[o.x + 9.5, 0.6]], g)
 	# Cages
 	for i in 4:
-		for k in 2:
-			_prop(Vector3(o.x - 18.6 + i * 1.7, 0, -11.2), Vector3(1.3, 0.7 + k * 0.7, 0.9), Color("59656a"), k == 0)
+		_furnish("cages", Vector3(o.x - 18.6 + i * 1.7, 0, -11.2), Vector3(1.3, 0.7, 0.9))
 	_light(o + Vector3(-16, 2.6, -8), Color("7fe0a0"), 1.5, 8)
 	# Storage corridor, with cover along the north wall
 	for p in [[-9.5, -10.8, 1.6], [-5, -10.6, 2.2], [0, -10.8, 1.6], [4.6, -10.6, 2.0], [-3, -4.2, 1.4], [3.2, -4.2, 1.6]]:
-		_prop(Vector3(o.x + p[0], 0, p[1]), Vector3(p[2], 1.0, 1.2), Color("5b4c3a"))
+		_furnish("crates_%d" % roundi(p[2] * 10), Vector3(o.x + p[0], 0, p[1]), Vector3(p[2], 1.0, 1.2))
 	_light(o + Vector3(-6, 2.8, -7.5), Color("c8d6c8"), 1.6, 9)
 	_light(o + Vector3(5, 2.8, -7.5), Color("c8d6c8"), 1.4, 9)
 	# Boiler room
 	for p in [[6, 4, 3.4], [-1, 7, 3.4], [-8, 2.5, 3.0]]:
-		_prop(Vector3(o.x + p[0], 0, p[1]), Vector3(p[2], 1.5, p[2]), Color("5f4438"))
-		Mats.add_box(self, Vector3(o.x + p[0], 0.7, p[1] + p[2] / 2 + 0.03), Vector3(0.9, 0.4, 0.06), Mats.glow(Color("ff6a2a"), 2.2))
-	for z in [-1.8, 0.4, 10.8]:
-		Mats.add_box(self, Vector3(o.x - 4, 1.2, z), Vector3(31, 0.35, 0.35), Mats.solid(Color("7a5a48"), 0.5))
+		_furnish("boiler_%d" % roundi(p[2] * 10), Vector3(o.x + p[0], 0, p[1]), Vector3(p[2], 1.5, p[2]))
+	for z in [-2.75, 11.7]:   # along the walls, never across the view
+		_thing(Vector3(o.x - 4, 1.15, z), Vector3.ZERO, Kit.pipe(31, 0.14, Color("7a5a48")), 0.0, false)
 	_light(o + Vector3(6, 2.4, 7), Color("ff7a3a"), 2.0, 9)
 	_light(o + Vector3(-5, 2.4, 7), Color("ff7a3a"), 1.8, 9)
 	_light(o + Vector3(-17, 2.4, 9), Color("a0d8ff"), 2.2, 7)
@@ -677,9 +732,7 @@ func _street_furniture() -> void:
 		Vector3(204, 0, -22), Vector3(276, 0, 26), Vector3(236, 0, 78), Vector3(168, 0, -16), Vector3(270, 0, 206), Vector3(236, 0, 270), Vector3(330, 0, 232),
 		Vector3(-34, 0, 224), Vector3(20, 0, 282), Vector3(94, 0, 262)]
 	for g in grates:
-		_slab(g.x - 0.6, g.z - 0.6, g.x + 0.6, g.z + 0.6, 0.09, Mats.solid(Color("101315"), 0.4))
-		for k in range(-2, 3):
-			_slab(g.x - 0.6, g.z + k * 0.22 - 0.05, g.x + 0.6, g.z + k * 0.22 + 0.05, 0.11, Mats.solid(Color("6b7074"), 0.4))
+		_thing(g, Vector3.ZERO, Kit.grate(), 0.0, false)
 	for p in [Vector3(66, 0, -8.2), Vector3(-12, 0, 63.8)]:  # tram and bus shelters
 		Mats.add_box(self, p + Vector3(0, 2.5, 0), Vector3(4.4, 0.12, 1.6), Mats.solid(Color("3d5966")))
 		Mats.add_box(self, p + Vector3(0, 1.3, -0.7 if p.z < 0 else 0.7) + Vector3.ZERO, Vector3(4.2, 2.4, 0.08), Mats.solid(Color("7d99a5"), 0.2))
@@ -800,6 +853,23 @@ func _process(delta: float) -> void:
 	_fade_buildings(delta)
 	if gate_boom and not gate_broken:
 		_check_gate()
+	_explain_grate(delta)
+
+
+## The first time a human stands by a sewer grate, say what it is for.
+func _explain_grate(delta: float) -> void:
+	_grate_t -= delta
+	if _grate_t > 0.0 or Game.flags.get("grate_told", false):
+		return
+	_grate_t = 0.5
+	var pl := Game.player
+	if pl == null or pl.body == null or pl.body.is_animal or pl.body.in_car or not Game.flags.get("night_shift_done", false):
+		return
+	for g in grates:
+		if g.distance_to(pl.body.global_position) < 2.5:
+			Game.flags["grate_told"] = true
+			Game.hud.toast("Sewer grate", "Too narrow for this body. A rat fits, and comes up from the next grate it was facing.", Color("9fe8d8"))
+			return
 
 
 func _fade_buildings(delta: float) -> void:

@@ -6,6 +6,8 @@ uniform float windows = 1.0;
 uniform float lit_ratio = 0.3;
 instance uniform float fade = 1.0;
 instance uniform float stump = 0.0;  // height that stays solid while faded
+instance uniform vec4 rect = vec4(-9999.0, -9999.0, 9999.0, 9999.0);  // footprint: no window is cut by a corner
+instance uniform float top = 9999.0;
 global uniform float night_amount;
 varying vec3 wp;
 varying vec3 wn;
@@ -37,14 +39,28 @@ void fragment() {
 		col *= 1.0 - 0.3 * min(seam, 1.0);
 		col *= 0.88 + 0.12 * hash(id + 3.0);
 		col *= mix(0.72, 1.0, smoothstep(0.0, 5.0, wp.y));
-		if (windows > 0.5 && f.x > 0.24 && f.x < 0.76 && f.y > 0.47 && f.y < 0.86) {
+		float lo = abs(wn.x) > 0.5 ? rect.y : rect.x;
+		float hi = abs(wn.x) > 0.5 ? rect.w : rect.z;
+		float mid = (id.x + 0.5) * 2.8;
+		bool whole = mid - 0.85 > lo && mid + 0.85 < hi && (id.y + 0.9) * 3.2 < top;
+		// Streaks under the ledges, and a pale frame round each window.
+		col *= 1.0 - 0.16 * hash(vec2(floor(u * 5.0), id.y)) * smoothstep(0.47, 0.0, f.y);
+		if (windows > 0.5 && whole && f.x > 0.21 && f.x < 0.79 && f.y > 0.45 && f.y < 0.885) {
+			col = base * 1.35 + 0.05;
+		}
+		if (windows > 0.5 && whole && f.x > 0.24 && f.x < 0.76 && f.y > 0.47 && f.y < 0.86) {
 			float h = hash(id + floor(wn.xz * 3.0) * 17.0 + floor(base.rg * 90.0));
 			float lit = step(1.0 - lit_ratio, h);
 			vec3 warm = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.78, 0.45), hash(id + 9.0));
-			float frame = step(abs(f.x - 0.5), 0.015);
+			float frame = max(step(abs(f.x - 0.5), 0.015), step(abs(f.y - 0.74), 0.01) * step(0.5, f.x));
+			// Curtains: drawn to a different width behind every window.
+			float open = 0.05 + 0.2 * hash(id + 21.0);
+			float cloth = step(open, abs(f.x - 0.5)) * (0.85 + 0.15 * sin(f.x * 150.0));
+			warm *= mix(1.0, 0.45, cloth * step(0.3, hash(id + 5.0)));
 			col = mix(vec3(0.05, 0.07, 0.09), warm * 0.5, lit * night_amount);
 			em = warm * lit * night_amount * 1.5 * (1.0 - frame);
-			rough = 0.25;
+			col = mix(col, base * 1.2, frame);
+			rough = mix(0.25, 0.9, frame);
 		}
 	}
 	ALBEDO = col;

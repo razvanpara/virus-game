@@ -29,8 +29,8 @@ static func build(c: City) -> void:
 	c._sign("DOM KULTURY  1974 -", Vector3(129.5, 7.5, 130.3), Color("cfc6a8"), 110)
 	for x in [122.0, 137.0]:
 		for z in [116.0, 124.0]:
-			c._prop(Vector3(x, 0, z), Vector3(1.4, 3.2, 1.4), Color("7d776a"))
-	c._prop(Vector3(129.5, 0, 112.4), Vector3(4, 2.4, 0.6), Color("5a6468"))
+			c._thing(Vector3(x, 0, z), Vector3(1.4, 3.2, 1.4), Kit.column(3.2, 1.2))
+	c._furnish("lift_4", Vector3(129.5, 0, 112.4), Vector3(4, 2.4, 0.6))
 	c._light(Vector3(129.5, 4, 120), Color("a8c8b0"), 2.4, 16)
 	c._light(Vector3(129.5, 3.6, 133), Color("a8f0e0"), 2.6, 11)
 	var g := StaticBody3D.new()
@@ -75,10 +75,9 @@ static func _vault(c: City) -> void:
 	c._inner(true, v.z - 5, v.x - 16, v.x + 16, [[v.x, 2.4]], w)
 	for i in 6:   # thirty cells, most of them empty
 		for s in [-1, 1]:
-			c._prop(v + Vector3(s * 12.5, 0, -3.4 + i * 1.9), Vector3(4.6, 1.1, 0.5), Color("566260"))
+			c._furnish("bars_cell", v + Vector3(s * 12.5, 0, -3.4 + i * 1.9), Vector3(4.6, 1.1, 0.5))
 	for x in [-6, -3, 3, 6]:
-		c._prop(v + Vector3(x, 0, -15.8), Vector3(1.6, 2.6, 1.6), Color("3a4a4a"))
-		Mats.add_box(c, v + Vector3(x, 1.4, -14.95), Vector3(1.1, 1.8, 0.08), Mats.glow(Color("3fae7a"), 1.2))
+		c._furnish("tank_tall", v + Vector3(x, 0, -15.8), Vector3(1.6, 2.6, 1.6))
 	c._light(v + Vector3(0, 3.4, -12), Color("7cf0ae"), 3.2, 13)
 	for x in [-9, 9]:
 		c._light(v + Vector3(x, 3, 2), Color("8fb8b0"), 1.8, 11)
