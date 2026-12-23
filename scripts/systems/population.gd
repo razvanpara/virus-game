@@ -5,9 +5,13 @@ extends Node3D
 
 const CROWD_BY_PANIC := [1.0, 0.95, 0.8, 0.6, 0.4, 0.15, 0.25]
 
+const AFTER_MINUTES := 60.0      ## before a Graft's cost shows
+
 var rng := RandomNumberGenerator.new()
 var checkpoints: Array[Node3D] = []
 var _checkpoint_cops: Array[Person] = []
+var _see_t := 0.0
+var _see_i := {}                ## host id -> next line they say aloud
 var _tick := 0.0
 var _fever_cd := 0.0
 var _check_cd := 0.0
@@ -40,6 +44,9 @@ func spawn_stranger(pos: Vector3) -> Person:
 func populate(night_shift: bool) -> void:
 	for id in Hosts.NAMED:
 		if Game.relation(id).dead:
+			continue
+		if not night_shift and Game.relation(id).grafted and Hosts.NAMED[id].has("after"):
+			_spawn_after(id)
 			continue
 		var prof: Dictionary = Hosts.NAMED[id].duplicate(true)
 		if id == "tomasz" and not night_shift:   # he does not work here any more, or is off shift
@@ -168,6 +175,7 @@ func _physics_process(delta: float) -> void:
 	if _tick > 0.0:
 		return
 	_tick = 1.0
+	_tick_aftermath()
 	var focus := Game.player.focus_position()
 	var day := Atmosphere.daylight(Game.hour())
 	var want := int(lerpf(13, 22, day) * CROWD_BY_PANIC[Game.panic_level])
@@ -194,6 +202,71 @@ func _physics_process(delta: float) -> void:
 			if far and (crowd.size() > want or p.state == Person.State.DEAD):
 				p.queue_free()
 				return
+
+
+## ---------------------------------------------------------------- aftermath
+
+func _spawn_after(id: String) -> Person:
+	var prof := Hosts.after(id)
+	if prof.has("ends"):
+		Game.flags.erase(prof.ends[0])
+	return spawn(prof, Game.city.places[prof.spawn], id)
+
+
+## A Graft's price is paid out of sight: an hour later, when you are nowhere
+## near, the host goes on as what you left of them. Runs once a second.
+func _tick_aftermath() -> void:
+	if not Game.flags.get("night_shift_done", false):
+		return
+	_see_t -= 1.0
+	var focus := Game.player.focus_position()
+	var talk: bool = _see_t <= 0.0 and Game.player.mode == Player.Mode.FOOT and not Game.player.body.is_animal
+	for p in Game.people:
+		if p.id == "" or p.possessed or p.state != Person.State.ROUTINE:
+			continue
+		if p.profile.has("changed"):
+			if talk and p.global_position.distance_to(focus) < 7.0 and Game.city.clear_line(p.global_position, focus):
+				_meet_again(p)
+				talk = false
+			continue
+		var r := Game.relation(p.id)
+		if not r.grafted or not p.profile.has("after") or p.in_car or p.wanted > 0.0 \
+				or (Game.player.echo == p and Game.player.echo_t > 0.0) or Game.minutes() - r.get("grafted_at", 0.0) < AFTER_MINUTES:
+			continue
+		var there: Vector3 = Game.city.places[p.profile.after.spawn]
+		if p.global_position.distance_to(focus) > 48.0 and there.distance_to(focus) > 48.0:
+			var id := p.id
+			p.queue_free()
+			Game.people.erase(p)   # now, so nobody finds two of them this frame
+			var ends: Array = p.profile.after.get("ends", [])
+			if not ends.is_empty() and Game.flags.get(ends[0], false):
+				Game.hud.toast(ends[1], ends[2], Color("e4543a"))
+			_spawn_after(id)
+			return
+
+
+## They talk to whoever you are wearing. The first time, the part you kept
+## recognises them.
+func _meet_again(p: Person) -> void:
+	_see_t = 9.0
+	var i: int = _see_i.get(p.id, 0)
+	_see_i[p.id] = i + 1
+	p.say(p.profile.see[i % p.profile.see.size()])
+	var r := Game.relation(p.id)
+	if not r.get("seen", false) and Game.has_graft(p.profile.graft.id):
+		r.seen = true
+		Game.voice.echo(p)
+
+
+## One line per person, the next time you sleep.
+func aftermath_news() -> Array[String]:
+	var out: Array[String] = []
+	for id in Game.relations:
+		var r: Dictionary = Game.relations[id]
+		if r.grafted and not r.dead and not r.get("news", false) and Hosts.NAMED[id].has("after"):
+			r.news = true
+			out.append(Hosts.NAMED[id].after.news)
+	return out
 
 
 func _soldiers() -> int:

@@ -18,7 +18,7 @@ var is_soldier := false
 var is_burner := false          ## pre-infected by the Company: a cage
 var possessed := false
 var state := State.ROUTINE
-var act := "walk"               ## walk, phone, idle, work, sleep
+var act := "walk"               ## walk, phone, idle, work, sit, sleep
 var trust := 0.0
 var health := 100.0
 var vitality := 200.0           ## the hidden burn-out timer
@@ -80,7 +80,7 @@ func setup(profile_: Dictionary, id_ := "") -> void:
 	is_animal = animal != ""
 	is_soldier = profile.get("soldier", false)
 	is_burner = profile.get("burner", false)
-	is_cop = profile.get("cop", false) or id == "dragan"
+	is_cop = profile.get("cop", id == "dragan")
 	is_hunter = profile.get("hunter", false)
 	trust = profile.get("trust", 10.0)
 	if id != "":
@@ -105,6 +105,7 @@ func setup(profile_: Dictionary, id_ := "") -> void:
 	add_child(figure)
 	figure.build(profile)
 	figure.bed = profile.get("bed", false)
+	figure.tremor = profile.get("tremor", false)
 	if not is_animal and not is_hunter:
 		_build_cone()
 
@@ -241,7 +242,7 @@ func witness(kind: String, pos: Vector3, culprit: Person) -> void:
 		return
 	face(pos)
 	if is_cop:
-		if culprit and culprit.possessed and not (culprit.id == "dragan" and kind != "kill"):
+		if culprit and culprit.possessed and not (culprit.id == "dragan" and culprit.is_cop and kind != "kill"):
 			start_chase(culprit, kind)
 		return
 	if state == State.CHASE or pinned and not is_awake():
@@ -678,6 +679,8 @@ func _tick_schedule(delta: float) -> void:
 	act = step.act
 	if step.at.contains("desk") or step.at.contains("lab_bench") or step.at == "or_table":
 		turn_to(Vector3(0, 0, -1), delta, 5)
+	elif step.has("yaw"):
+		turn_to(Vector3(-sin(step.yaw), 0, -cos(step.yaw)), delta, 5)
 	_apply_pose(act)
 
 
@@ -724,6 +727,7 @@ func _apply_pose(a: String) -> void:
 	match a:
 		"phone": figure.pose = Figure.Pose.PHONE if not profile.get("drunk", false) else Figure.Pose.SWAY
 		"work": figure.pose = Figure.Pose.WORK
+		"sit": figure.pose = Figure.Pose.SIT
 		"sleep": figure.pose = Figure.Pose.LIE if profile.get("bed", false) else Figure.Pose.SIT
 		_: figure.pose = Figure.Pose.SWAY if profile.get("drunk", false) and velocity.length() < 0.1 else Figure.Pose.STAND
 	# At high Panic people stare.

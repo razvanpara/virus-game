@@ -15,7 +15,7 @@ If `godot` is not on PATH, `verify.sh` falls back to `/Applications/Godot.app`; 
 ```bash
 # Look at it: renders staged moments to PNG (needs a display). --only limits the set.
 /Applications/Godot.app/Contents/MacOS/Godot --path . res://tools/screenshots.tscn -- --out=/abs/dir --only=street,bar
-# Places outside Night Shift: add --tour; names are City.places keys
+# Places outside Night Shift: add --tour; names are City.places keys; after_<host id> shows a host changed by a Graft
 ... res://tools/screenshots.tscn -- --tour --out=/abs/dir --only=selin_front,works_gate
 ```
 
@@ -56,6 +56,7 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 - **Mission step:** an entry in `Missions.LIST`, plus a `Story` method if it needs a choice. The bot in the `missions` test part will play it without changes.
 - **Host:** entry in `Hosts.NAMED` (needs `spawn`, `routine`, `graft`) plus any new `City.places` keys.
 - **Bargain:** entry in `Hosts.BARGAINS`, referenced by the host's `bargain`. Steps use `use` (press) or `stay` (seconds). Special rewards go in `Bargains._advance()`.
+- **Aftermath:** give the host an `after` block (keys documented at the top of `hosts.gd`): new job, look, routine, and what they say. `Population` swaps them in an hour after the Graft, out of sight, and on load. A routine step may have `yaw`.
 - **Graft effect:** give it an id, then check `Game.has_graft(id)` where it applies.
 - **Building:** `_block()` for solid ones, `_enterable()` plus `_inner()` and `_door()` for interiors.
 
@@ -93,4 +94,4 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 
 ## Not built
 
-Per-quarter Panic meters (one city meter, scaled by quarter), a playable metro and trams, Dubois and Rusev as scenes of their own (Dubois is a host, Rusev is only named), voice recordings, export presets.
+Aftermaths for hosts other than Tomasz, Haddad, Dragan, Ivanov and Pavel (the rest keep their old routine after a Graft), per-quarter Panic meters (one city meter, scaled by quarter), a playable metro and trams, Dubois and Rusev as scenes of their own (Dubois is a host, Rusev is only named), voice recordings, export presets.

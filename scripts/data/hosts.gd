@@ -9,6 +9,10 @@ const LAST := ["Novak", "Demir", "Kowal", "Stoica", "Ferenc", "Halil", "Marek", 
 
 ## vit: seconds of control when healthy. fear: 0..1, scales bark tone and panic.
 ## cares: what they care about most; a Graft always costs exactly this.
+## after: who they are once you have taken the Graft. Its keys replace the ones
+## above (`drop` removes some), plus: see = said aloud when you come near,
+## echo = the part you kept, seeing them, news = read after dormancy,
+## ends = [flag, title, text]: a favour they can no longer do for you.
 const NAMED := {
 	"tomasz": {
 		"name": "Tomasz Wrona", "job": "Night guard", "cares": "his daughter's school fees",
@@ -20,6 +24,15 @@ const NAMED := {
 		"idle": ["My daughter starts at the good school in January. Four hundred a month. Four hundred.", "I unloaded ships for twenty years. This was meant to be the quiet job.", "Third floor lights at 3 a.m. I never wrote it down. They asked me not to."],
 		"bargain": "insulin", "hint": "Tomasz still needs his insulin.",
 		"graft": {"id": "night_codes", "name": "Night Rounds", "keep": "Every building schedule and door code in the city. Staff doors open for you.", "cost": "He turns up at work and remembers no codes. By Friday he has no job, and no school fees."},
+		"after": {
+			"job": "Looking for work", "access": [], "coat": "5a5348", "drop": ["cap"], "spawn": "kiosk_front",
+			"routine": [{"at": "kiosk_front", "act": "idle", "dur": 60.0, "yaw": PI, "hours": [6, 21]}, {"at": "petrol", "act": "idle", "dur": 40.0, "yaw": PI, "hours": [6, 21]}, {"at": "gate", "act": "idle", "dur": 60.0, "yaw": PI, "hours": [21, 6]}],
+			"see": ["You need a guard? I am good with doors.", "Nights, weekends. I do not sleep much now.", "Four hundred a month. That is all it is.", "There was a number for this gate. I had it."],
+			"intro": ["You. I know the weight of you.", "There is a door in my head, and I am standing outside it. What did you take?"],
+			"idle": ["She asked if the good school was full. I said yes. I said it was full.", "I press four numbers on every door. They are never the numbers.", "Twenty years on ships I never lost so much as a glove."],
+			"echo": "That is my coat. The old one. I only wear it when there is no work.",
+			"news": "A card in the kiosk window: \"Night guard, honest, good with doors.\" No doors are named.",
+		},
 	},
 	"okafor": {
 		"name": "Dr. Amara Okafor", "job": "Scientist", "cares": "the research she crossed the world for",
@@ -41,6 +54,15 @@ const NAMED := {
 		"idle": ["Eleven hours on shift. You could at least sit us down.", "They bill the bandages to the dead here. Did you know that?", "Steady. I am always steady."],
 		"bargain": "operation", "hint": "A surgeon keeps checking the time at the tram stop by the hospital.",
 		"graft": {"id": "steady_hands", "name": "Steady Hands", "keep": "Her hands and her medicine. Every host lasts a quarter longer, and your aim stops shaking.", "cost": "The tremor starts at breakfast. She may never operate again."},
+		"after": {
+			"job": "Patient", "access": [], "coat": "c9d4d6", "tremor": true, "vit": 200.0, "spawn": "neuro_bench",
+			"routine": [{"at": "neuro_bench", "act": "sit", "dur": 9999.0, "yaw": PI}],
+			"see": ["It is nothing. It started at breakfast.", "Could you hold this cup? Only for a moment.", "I used to run this floor.", "They said Tuesday. Then they said another Tuesday."],
+			"intro": ["No. You do not get to use them twice.", "Go on, then. Try to hold something."],
+			"idle": ["I can still name every bone in them.", "The boy on the table would be ten now. Somebody else closes them.", "Steady. I was always steady."],
+			"echo": "Look at her hands. No. Do not look at mine.",
+			"news": "Vel University Hospital has a vacancy for a night surgeon. Steady hands essential.",
+		},
 	},
 	"dragan": {
 		"name": "Insp. Dragan Petrović", "job": "Police inspector", "cares": "the badge, and his dead partner",
@@ -52,6 +74,16 @@ const NAMED := {
 		"idle": ["Miro bought the coffee. Every morning. I still order two.", "Half this street pays my captain. The other half is my captain.", "Do not touch my gun. I mean that."],
 		"bargain": "partner", "hint": "An inspector at the police station still orders two coffees.",
 		"graft": {"id": "marksman", "name": "Marksmanship", "keep": "His aim, his badge number and his gun. You carry them in any body.", "cost": "Nightmares. He is flagged unfit, and they take the badge."},
+		"after": {
+			"job": "Suspended", "access": [], "armed": false, "cop": false, "coat": "4a4540", "drop": ["cap"], "fear": 0.6, "spawn": "police_smoke",
+			"ends": ["vouched", "Nobody vouches for you now", "The one officer who said you were all right is not an officer."],
+			"routine": [{"at": "police_smoke", "act": "idle", "dur": 60.0, "yaw": PI, "hours": [6, 22]}, {"at": "payphone", "act": "phone", "dur": 60.0, "hours": [22, 6]}],
+			"see": ["I bought two coffees. Take one. Please.", "They let me stand here. Not inside. Here.", "Do you sleep? What is it like?", "Unfit. One word. Twenty years, one word."],
+			"intro": ["There you are. I told them there was somebody. They wrote it down, and then they took my badge.", "Sit, if you are staying. You have seen what it is like in here at night."],
+			"idle": ["I close my eyes and Miro asks me what time it is.", "I reach for the gun when a door shuts. There is no gun. There is only the reaching.", "I ring his number at night. It is a bakery now. They are very kind about it."],
+			"echo": "Stand up straight, man. They can see you from the window.",
+			"news": "The police confirm that an inspector is resting. The police decline to say from what.",
+		},
 	},
 	"ivanov": {
 		"name": "Mr. Ivanov", "job": "Pensioner", "cares": "remembering his wife",
@@ -63,6 +95,15 @@ const NAMED := {
 		"idle": ["I speak three languages badly. Olena spoke one, beautifully.", "Nobody knows what the monument is for. I built it. I do not know either.", "You are young. I can hear it."],
 		"bargain": "grave", "hint": "An old man sleeps on a bench in the square, facing the cemetery.",
 		"graft": {"id": "overlooked", "name": "Overlooked", "keep": "Fifty years of being ignored. People take a third longer to notice your touch.", "cost": "He sits by a stone with a woman's name on it, and wonders whose it is."},
+		"after": {
+			"job": "Visitor", "spawn": "grave", "trust": 35.0,
+			"routine": [{"at": "grave", "act": "sit", "dur": 9999.0, "yaw": 0.0}],
+			"see": ["Did you know her? It is a pretty name.", "Somebody should bring flowers. She has nobody.", "I come for the quiet. I think it is for the quiet.", "O, L, E. My eyes are fine. It is the rest."],
+			"intro": ["Come in, come in. There is a great deal of room now.", "Wipe your feet. Somebody always used to say that."],
+			"idle": ["I have two cups at home. I live alone. Why would a man buy two cups?", "I speak three languages badly. I think there was somebody who laughed at that.", "It is far for these knees. But I find that I am here."],
+			"echo": "Olena. Her name is Olena. Tell him. Why will you not tell him?",
+			"news": "The cemetery keeper asks who sits by the birch until closing. He is no trouble. He is only cold.",
+		},
 	},
 	"nurse": {
 		"name": "Ilse Brandt", "job": "Nurse", "cares": "her patients trusting her",
@@ -134,6 +175,15 @@ const NAMED := {
 		"idle": ["He is seven. He counts trams. He is up to four hundred.", "I know every checkpoint on the line. They wave at the nine.", "His mother picks him up on Fridays. This is not Friday."],
 		"bargain": "school", "hint": "A tram driver by the playground keeps looking at his watch.",
 		"graft": {"id": "charm", "name": "Easy Charm", "keep": "Everybody likes him. When somebody catches you touching them, they laugh it off.", "cost": "There is a cake in the fridge. He cannot think who it is for. Misko is eight."},
+		"after": {
+			"job": "Waiting for somebody", "coat": "4a4f48", "spawn": "school_gate",
+			"routine": [{"at": "school_gate", "act": "idle", "dur": 150.0, "yaw": PI}, {"at": "playground", "act": "idle", "dur": 40.0, "yaw": PI}],
+			"see": ["Is this where you wait? What do we wait for?", "I am here at four. Every day. I do not know why.", "A boy said Papa. There was nobody behind me.", "Eight candles. Who buys eight candles?"],
+			"intro": ["Oh, good. You will know. Who is it that I am late for?", "There was something here. I keep walking round the edge of it."],
+			"idle": ["There are small boots in my hall. I step over them.", "A boy lives with us. He counts everything. He is very polite to me.", "I drove past a stop today. Everybody shouted. I was listening for somebody."],
+			"echo": "Four o'clock. I am always here at four. Why does he look like that?",
+			"news": "School No. 9 asks the gentleman at the gate to give his name. He says he would like to.",
+		},
 	},
 	"tenant": {
 		"name": "Marta Klein", "job": "New tenant", "cares": "a door that locks",
@@ -466,6 +516,16 @@ static func graft_by_id(id: String) -> Dictionary:
 		if NAMED[k].has("graft") and NAMED[k].graft.id == id:
 			return NAMED[k].graft
 	return {}
+
+
+## The person a Graft leaves behind: their own profile with `after` laid over it.
+static func after(id: String) -> Dictionary:
+	var d: Dictionary = NAMED[id].duplicate(true)
+	d.merge(d.after, true)
+	for k in d.get("drop", []):
+		d.erase(k)
+	d.changed = true
+	return d
 
 
 static func owner_of_graft(id: String) -> String:

@@ -104,6 +104,7 @@ func _tour() -> void:
 			continue
 		pl.body.vitality = pl.body.vitality_max
 		await _at(p[k], k, 1.0)
+	await _aftermath()
 	await _at(Vector3(129, 0, 1), "bridge", 1.2)
 	Game.story_steps = {"treiape": 2}
 	Game.story._enter("treiape")
@@ -133,6 +134,22 @@ func _tour() -> void:
 	Game.hud._open_settings()
 	await _shot("settings", 0.4)
 	Game.hud._close_modal()
+
+
+## The people Grafts were taken from: after_tomasz, after_haddad, after_pavel.
+func _aftermath() -> void:
+	for id in Hosts.NAMED:
+		if not Hosts.NAMED[id].has("after") or (not only.is_empty() and "after_" + id not in only):
+			continue
+		var old := _find(id)
+		Game.people.erase(old)
+		old.queue_free()
+		Game.relation(id).grafted = true
+		Game.grafts.assign([Hosts.NAMED[id].graft.id])
+		var p := Game.population._spawn_after(id)
+		Game.population._see_t = 0.0
+		await _at(p.global_position + Vector3(2.5, 0, 1.5), "after_" + id, 2.6)
+	Game.grafts.clear()
 
 
 func _find(id: String) -> Person:

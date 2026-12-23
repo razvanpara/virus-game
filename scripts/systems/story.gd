@@ -609,6 +609,8 @@ static func epilogue(id: String) -> Array:
 		"eaten": out.append("A cat waits at an address that you know.")
 	for h in [["tomasz", "Tomasz pays the January fees, and writes down every light he sees.", "Tomasz looks for work. He is good with doors, he says. He cannot say which."],
 			["haddad", "Dr. Haddad operates on a Tuesday. Her hands are steady.", "Dr. Haddad teaches now. She keeps her hands in her pockets."],
+			["dragan", "Dragan orders one coffee now. He says it is a start.", "Dragan rings a bakery every night. They have started leaving the light on."],
+			["ivanov", "Mr. Ivanov tells Olena about the winter. He leaves out the fever.", "The keeper has given the old man a blanket, and told him her name. He asks again on Mondays."],
 			["pavel", "Misko is up to six hundred and twelve.", "Misko counts by himself."]]:
 		var r := Game.relation(h[0])
 		if r.dead:

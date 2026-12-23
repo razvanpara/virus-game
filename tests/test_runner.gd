@@ -40,6 +40,7 @@ func _ready() -> void:
 			await _boot_free_roam()
 			await _test_infection_rules()
 			await _test_grafts()
+			await _test_aftermath()
 			await _test_burn_out_and_arrest()
 			await _test_cars_and_panic()
 		"interface":
@@ -390,6 +391,78 @@ func _test_grafts() -> void:
 	Game.hud.auto_answer = 0
 
 
+## What a Graft leaves behind: out of sight, an hour later, and for good.
+func _test_aftermath() -> void:
+	print("What Grafts leave behind")
+	var pl := Game.player
+	var kept := [Game.grafts.duplicate(), Game.humanity, Game.power, Game.trace, Game.clock]
+	Game.grafts.clear()
+	for id in ["tomasz", "haddad", "dragan", "ivanov", "pavel"]:
+		var a := Hosts.after(id)
+		var ok: bool = Game.city.places.has(a.spawn) and a.has("news") and a.has("echo") and a.see.size() > 1
+		for s in a.routine:
+			ok = ok and Game.city.places.has(s.at)
+		check(ok and a.job != Hosts.NAMED[id].job, "%s has somewhere to be afterwards" % id)
+	var h := _find("haddad")
+	await _ride(h, Vector3(-41, 0, 90))
+	h.ridden = 20
+	Game.hud.auto_answer = 1
+	var me := Game.population.spawn_stranger(h.global_position + Vector3(1, 0, 0))
+	await pl.infect(me)
+	Game.hud.auto_answer = 0
+	check(Game.relation("haddad").grafted and me.can_open(["medical"]), "her hands are yours")
+	await _ride(me, Vector3(-41, 0, 90))
+	h.set_state(Person.State.ROUTINE)
+	h.global_position = _place("ward")
+	Game.population._tick_aftermath()
+	check(_find("haddad") == h, "nothing shows in the first hour")
+	Game.relation("haddad").grafted_at -= 61.0
+	h.global_position = me.global_position + Vector3(6, 0, 0)
+	Game.population._tick_aftermath()
+	check(_find("haddad") == h, "nor in front of you")
+	h.global_position = _place("ward")
+	Game.population._tick_aftermath()
+	var now := _find("haddad")
+	check(now != h and now.profile.job == "Patient" and Game.people.filter(func(p): return p.id == "haddad").size() == 1, "then there is one Dr. Haddad, and she is a patient")
+	check(not now.can_open(["medical"]) and "medical" not in now.profile.access, "her own doors no longer open for her")
+	await _until(func(): return now.act == "sit", 10)
+	check(now.act == "sit" and now.is_awake(), "she waits outside the archive")
+	await _ride(me, _place("neuro_bench") + Vector3(0, 0, 3))
+	Game.population._see_t = 0.0
+	Game.hud.overlay.texts.clear()
+	Game.population._tick_aftermath()
+	check(Game.hud.overlay.texts.has(now) and Game.relation("haddad").get("seen", false), "she speaks, and the hands know her")
+	check(Game.population.aftermath_news().size() >= 1 and Game.population.aftermath_news().is_empty(), "the paper mentions it once")
+	await _ride(now, now.global_position)
+	check(Game.relation("haddad").get("returned", false) and Game.bargains._offer == null, "inside her again: something new to say, nothing to ask")
+	check(await _walk(_place("hosp_lobby"), 1.5, 30), "and she can still walk away from the bench")
+	await _ride(me, Vector3(-41, 0, 90))
+	Game.flags.vouched = true
+	check(_find("dragan").is_cop and me.passes_cordon(), "Dragan is police, and vouches for you")
+	for id in ["dragan", "ivanov"]:
+		var p := _find(id)
+		p.set_state(Person.State.ROUTINE)
+		p.global_position = _place("ward")
+		Game.relation(id).grafted = true
+		Game.population._tick_aftermath()
+	var d := _find("dragan")
+	check(d.profile.has("changed") and not d.is_cop and not d.profile.armed and not d.can_open(["police"]), "...until you take his aim: no badge, no gun, no doors")
+	check(not Game.flags.has("vouched") and not me.passes_cordon(), "his word goes with his badge")
+	d.witness("bite", me.global_position, me)
+	check(d.state != Person.State.CHASE, "and he hunts nobody")
+	var iv := _find("ivanov")
+	await _until(func(): return iv.act == "sit", 10)
+	check(iv.act == "sit" and iv.global_position.distance_to(_place("grave")) < 1.0, "Mr. Ivanov sits by a stone")
+	await _ride(d, d.global_position)
+	check(await _walk(_place("payphone"), 1.5, 60), "Dragan can reach the payphone from the station")
+	await _ride(me, Vector3(-41, 0, 90))
+	Game.grafts.assign(kept[0])
+	Game.humanity = kept[1]
+	Game.power = kept[2]
+	Game.trace = kept[3]
+	Game.clock = kept[4]
+
+
 func _test_burn_out_and_arrest() -> void:
 	print("Losing a body")
 	var pl := Game.player
@@ -427,6 +500,11 @@ func _test_burn_out_and_arrest() -> void:
 func _test_cars_and_panic() -> void:
 	print("Cars and Panic")
 	var pl := Game.player
+	# These drives use a traffic lane. A passing car would block them, so send it home.
+	for c in Game.cars.duplicate():
+		if not c.ai_loop.is_empty():
+			c.queue_free()
+	await _frames(2)
 	var s := Game.population.spawn_stranger(Vector3(-20, 0, 90))
 	await _ride(s, Vector3(6.5, 0, 56))
 	var car := Game.population.spawn_car("sedan", Vector3(3, 0, 60), 0)
@@ -635,6 +713,16 @@ func _test_save() -> void:
 	Game.humanity = 1
 	Game.grafts.clear()
 	check(Game.load_game() and is_equal_approx(Game.humanity, hum) and Game.grafts == gr, "save round-trips")
+	# Loading a city where a Graft was taken long ago, from a save without a time.
+	Game.relations.tomasz = {"trust": 0.0, "met": true, "grafted": true, "dead": false, "clean": false}
+	for p in Game.people.duplicate():
+		if p != Game.player.body:
+			Game.people.erase(p)
+			p.queue_free()
+	Game.population.populate(false)
+	var tom := _find("tomasz")
+	check(tom != null and tom.profile.job == "Looking for work" and not tom.can_open(["staff"]) and not tom.profile.has("cap"), "a grafted host is still changed after loading")
+	check(_find("pavel").profile.job == "Father", "and the others are not")
 
 
 func _key(code: Key, down: bool) -> void:

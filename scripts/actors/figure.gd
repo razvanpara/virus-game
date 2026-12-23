@@ -7,6 +7,7 @@ enum Pose { STAND, SIT, LIE, PHONE, AIM, WORK, SWAY, GRABBED }
 var pose := Pose.STAND
 var is_animal := false
 var bed := false            ## lying on a bed rather than the floor
+var tremor := false        ## hands that will not keep still
 var crude := false          ## Hunters move wrong
 var _legs: Array[Node3D] = []
 var _arms: Array[Node3D] = []
@@ -251,6 +252,8 @@ func animate(speed: float, delta: float) -> void:
 	for i in 2:
 		_legs[i].rotation.x = lerp_angle(_legs[i].rotation.x, leg[i], k)
 		_arms[i].rotation = _arms[i].rotation.lerp(arm[i], k)
+		if tremor:
+			_arms[i].rotation.x += sin(_t * 19.0 + i * 2.0) * 0.05
 	_torso.rotation = _torso.rotation.lerp(body, k)
 	position = position.lerp(root, k)
 	rotation.x = lerp_angle(rotation.x, tilt, k * 0.6)

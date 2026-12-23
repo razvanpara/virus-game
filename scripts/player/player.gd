@@ -193,6 +193,7 @@ func _leave_choice(old: Person) -> void:
 		Game.bargains.betray(old.id)
 		Game.add_graft(g.id, old.trust, drop)
 		r.grafted = true
+		r.grafted_at = Game.minutes()
 		old.trust = 0.0
 		Game.hud.toast(g.name, g.cost, Color("e4543a"))
 		Sfx.play("bad", -8.0)
@@ -378,6 +379,7 @@ func _world_moves_on(hours: float) -> void:
 		Game.vaccine_t = maxf(1.0, Game.vaccine_t - hours * 20.0)
 		news.append("The queues for the vaccine are longer.")
 	news.append("They found the body you left. The family has been told.")
+	news.append_array(Game.population.aftermath_news())
 	if Game.trace > 50.0:
 		news.append("Men in good coats have been asking who felt unwell.")
 	await Game.hud.card("WHILE YOU WERE GONE", ["%d hours. A newspaper in a gutter, a radio through a wall." % roundi(hours), ""] + news, "Get up")
@@ -890,6 +892,8 @@ func shoot() -> void:
 	if Game.has_graft("steady_hands"):
 		spread *= 0.5
 	spread += 0.1 * fever() + (0.12 if Game.bargains.is_hostile(body.id) else 0.0)
+	if body.profile.get("tremor", false):
+		spread += 0.25
 	body.face(body.global_position + aim_dir)
 	var dir := aim_dir.rotated(Vector3.UP, randf_range(-spread, spread))
 	var from := body.global_position

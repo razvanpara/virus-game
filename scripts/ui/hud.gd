@@ -307,7 +307,7 @@ func heartbeat() -> void:
 
 
 func world_text(p: Person, text: String) -> void:
-	overlay.texts[p] = {"text": text, "t": 2.8}
+	overlay.texts[p] = {"text": text, "t": maxf(2.8, 1.2 + text.length() * 0.055)}
 
 
 func subtitle(who: String, text: String, pitch: float, dur: float, fever: float) -> void:

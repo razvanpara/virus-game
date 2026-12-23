@@ -498,6 +498,7 @@ func _hospital() -> void:
 	_prop(Vector3(38, 0, -34), Vector3(5, 1.1, 1.2), Color("b7c2bf"))
 	for x in [20.0, 23.0, 26.0, 52.0, 55.0]:
 		_bench(x, -28.5)
+	_bench(50.6, -39.3)   # outside the archive: people wait here for a neurologist
 	_light(Vector3(24, 3, -47), Color("bcd6e0"), 1.5, 11)
 	_light(Vector3(40, 3, -48), Color("e8fff8"), 3.2, 10)
 	_light(Vector3(54, 3, -47), Color("aebfc4"), 1.4, 9)
@@ -614,6 +615,7 @@ func _outskirts() -> void:
 	var birch := Mats.add_box(self, Vector3(64.5, 2.5, 90), Vector3(0.3, 5, 0.3), Mats.solid(Color("dcdcd2")))
 	birch.rotation.z = 0.05
 	_solid(64.3, 89.8, 64.7, 90.2)
+	_bench(62, 93.3)
 	_light(Vector3(62, 1.2, 92), Color("ffb36b"), 1.4, 5)
 	_lamp(50, 83, Vector2(0, 1))
 	# Embankment
@@ -696,11 +698,11 @@ func _define_places() -> void:
 		"terminal": Vector3(-32, 0, -51.8), "hunter_spawn": Vector3(-20.5, 0, -45), "assistant": Vector3(-34, 0, -31),
 		"gate": Vector3(-40, 0, -6), "campus_car": Vector3(-46, 0, -19), "campus_car2": Vector3(-30, 0, -19),
 		"petrol": Vector3(49, 0, 15), "petrol2": Vector3(57.8, 0, 15.5), "payphone": Vector3(28, 0, 9.3),
-		"bus_stop": Vector3(66, 0, -8), "bus_stop2": Vector3(-12, 0, 63.6), "kiosk": Vector3(-21.4, 0, 55),
+		"bus_stop": Vector3(66, 0, -8), "bus_stop2": Vector3(-12, 0, 63.6), "kiosk": Vector3(-21.4, 0, 55), "kiosk_front": Vector3(-18.6, 0, 57.6),
 		"hosp_lobby": Vector3(38, 0, -36), "hosp_lobby2": Vector3(45, 0, -31), "volunteer_front": Vector3(45, 0, -28.6), "ward": Vector3(23, 0, -48),
 		"bed1": Vector3(19, 0, -50.9), "bed2": Vector3(23, 0, -50.9), "bed3": Vector3(27, 0, -50.9),
 		"hosp_door_out": Vector3(42, 0, -23), "hosp_door_out2": Vector3(33, 0, -22),
-		"or_table": Vector3(41.4, 0, -49), "archive": Vector3(54, 0, -51.4),
+		"or_table": Vector3(41.4, 0, -49), "archive": Vector3(54, 0, -51.4), "neuro_bench": Vector3(50.6, 0, -38.7),
 		"bar_stool": Vector3(-24, 0, 23.8), "bar_table": Vector3(-16.6, 0, 19), "bar_table2": Vector3(-27, 0, 18.8), "barkeep": Vector3(-20, 0, 26.4), "bar_door": Vector3(-19, 0, 9.4),
 		"police_desk": Vector3(20, 0, 45), "police_desk2": Vector3(26, 0, 45), "police_smoke": Vector3(26, 0, 60.4),
 		"square_bench1": Vector3(-34, 0, 45.9), "square_bench2": Vector3(-52, 0, 45.9), "square_bench3": Vector3(-52, 0, 56.9),

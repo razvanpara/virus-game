@@ -18,6 +18,11 @@ func say(who: Person, text: String) -> void:
 	_queue.append({"who": who.display_name(), "text": text, "pitch": who.profile.get("pitch", 1.0), "fever": Game.player.fever()})
 
 
+## A Graft speaks up on seeing the person it was taken from.
+func echo(from: Person) -> void:
+	_queue.append({"who": from.display_name() + "  (what you kept)", "text": from.profile.echo, "pitch": from.profile.get("pitch", 1.0) * 0.8, "fever": 0.4})   # faded, but not slurred
+
+
 ## A line from the bark pools. `force` skips the anti-noise cooldown.
 func bark(event: String, force := false) -> void:
 	var b := Game.player.body
@@ -41,10 +46,13 @@ func _on_host(p: Person) -> void:
 		return
 	if p.id != "":
 		var r := Game.relation(p.id)
-		if r.met:
+		# What you left behind has something new to say, once.
+		if r.met and (not p.profile.has("changed") or r.get("returned", false)):
 			say(p, Hosts.bark("remember", p.trust))
 			return
 		r.met = true
+		if p.profile.has("changed"):
+			r.returned = true
 	for line in p.profile.intro:
 		say(p, line)
 

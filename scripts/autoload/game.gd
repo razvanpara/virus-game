@@ -139,6 +139,11 @@ func strain_ready() -> bool:
 	return strains.size() < STRAIN_STEPS.size() and power >= STRAIN_STEPS[strains.size()]
 
 
+## Minutes since the first midnight.
+func minutes() -> float:
+	return day * 1440.0 + clock
+
+
 func hour() -> float:
 	return clock / 60.0
 
