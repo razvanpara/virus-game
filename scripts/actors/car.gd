@@ -114,6 +114,9 @@ func set_driver(p: Person) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Cars nobody can see stand still: three quarters of the traffic, most of the time.
+	if driver == null and Game.player and is_instance_valid(Game.player.body) and global_position.distance_squared_to(Game.player.focus_position()) > 130.0 * 130.0:
+		return
 	_bark_cd -= delta
 	if not ai_loop.is_empty():
 		_drive_ai(delta)

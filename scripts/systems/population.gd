@@ -268,7 +268,7 @@ func _check_points(delta: float) -> void:
 		var d := pos - checkpoints[i].global_position
 		if absf(d.x) < 8.0 and absf(d.z) < 8.0:
 			_check_cd = 12.0
-			if b.can_open(["police", "medical", "gov"]) or Game.flags.get("vouched", false) or (Game.flags.get("route", false) and b.in_car):
+			if b.passes_cordon() or (Game.flags.get("route", false) and b.in_car):
 				Game.hud.toast("Waved through", "The right face opens the road.", Color("9fc0e8"))
 				return
 			Game.voice.bark("checkpoint", true)

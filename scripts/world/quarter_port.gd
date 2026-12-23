@@ -72,6 +72,19 @@ static func build(c: City) -> void:
 	c._sign("FERRY", o + Vector3(-28, 3, 84), Color("a8d8ff"), 80)
 	for r in [[-60, -98, -14, -84], [16, -98, 60, -84], [-110, -60, -86, -30], [-110, -20, -86, 8], [-110, 18, -86, 50]]:
 		c._block(o.x + r[0], o.z + r[1], o.x + r[2], o.z + r[3], 14 + (absi(int(r[1])) * 3) % 10, Color("7d7768") if int(r[0]) % 4 else Color("68727a"), 0.35)
+	# Floodlights on the columns, lamps along the quay, and everything a dock leaves lying about.
+	for p in [[-50, -20], [-35, -19], [-20, -20], [24, -33], [56, -36], [48, -20]]:
+		c._light(o + Vector3(p[0], 4.4, p[1]), Color("ffe2b0"), 2.8, 15)
+	for x in range(-100, 100, 25):
+		c._light(o + Vector3(x, 4.6, 78), Color("ffb06a"), 3.0, 17)
+		Mats.add_box(c, o + Vector3(x, 2.3, 84), Vector3(0.16, 4.6, 0.16), Mats.solid(Color("2d2f31")))
+		Mats.add_box(c, o + Vector3(x, 4.6, 83.6), Vector3(0.4, 0.16, 0.9), Mats.glow(Color("ffb06a"), 4.0))
+		c._prop(o + Vector3(x + 8, 0, 84), Vector3(0.6, 0.7, 0.6), Color("c9a12f"))
+	for p in [[-60, 67], [-58, 68.4], [2, 78], [4.4, 78], [3.2, 70], [-20, 68], [44, 77], [60, 68], [-94, 76]]:
+		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(1.6, 1.3, 1.3), Color("7a5a36") if int(p[0]) % 2 else Color("4a6070"))
+	for x in [-44, -26]:   # flags for a country that no longer exists
+		c._prop(o + Vector3(x, 0, -18), Vector3(0.2, 7, 0.2), Color("9aa2a0"))
+		Mats.add_box(c, o + Vector3(x + 1.1, 6, -18), Vector3(2.0, 1.2, 0.06), Mats.solid(Color("8a2f2a")))
 	_bunker(c)
 	c.portal(o + Vector3(-22, 0, -52.4), BUNKER + Vector3(12, 0, 9), "Take the lift down", "Take the lift up", ["exec"])
 	c.places.merge({

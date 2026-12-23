@@ -60,6 +60,7 @@ var _cone_mat: StandardMaterial3D
 var _post := Vector3.INF
 var _move_speed := 0.0
 var _stuck := 0.0
+var _lag := randf() * 0.1       ## staggered, so distant people do not all think at once
 var _bed := false
 
 static var _cone_mesh: ArrayMesh
@@ -154,6 +155,12 @@ func can_open(tags: Array) -> bool:
 		if t in profile.get("access", []) or (possessed and Game.graft_access(t)):
 			return true
 	return false
+
+
+## Whether officers let this body through a cordon. Knowing medicine is not
+## enough: only somebody who looks the part.
+func passes_cordon() -> bool:
+	return can_open(["police", "gov"]) or "medical" in profile.get("access", []) or Game.flags.get("vouched", false)
 
 
 func in_view(pos: Vector3, range_ := VIEW_RANGE, half := VIEW_HALF_ANGLE) -> bool:
@@ -379,6 +386,13 @@ func set_possessed(on: bool) -> void:
 ## ------------------------------------------------------------------ tick
 
 func _physics_process(delta: float) -> void:
+	# Out of sight, people live at 10 steps a second instead of 60.
+	if not possessed and state != State.CHASE and Game.player != null and global_position.distance_squared_to(Game.player.focus_position()) > 75.0 * 75.0:
+		_lag += delta
+		if _lag < 0.1:
+			return
+		delta = _lag
+	_lag = 0.0
 	_attack_cd -= delta
 	_shoot_cd -= delta
 	armed_threat = maxf(0.0, armed_threat - delta)
@@ -441,7 +455,7 @@ func _go(target: Vector3, speed: float, delta: float, direct := false) -> bool:
 	_move_speed = speed
 	turn_to(dir, delta)
 	# Unstick: if physics is not letting us through, ask for a fresh path.
-	if get_real_velocity().length() < speed * 0.2:
+	if get_real_velocity().length() < speed * 0.2 and global_position.distance_squared_to(Game.player.focus_position()) < 70.0 * 70.0:
 		_stuck += delta
 		if _stuck > 1.2:
 			_stuck = 0.0

@@ -1,12 +1,12 @@
 # Host: agent guide
 
 Godot **4.7.2** (standard build), **GDScript only**, Forward+, Jolt. Open-world body-hopping game.
-The source of truth for design is `Host Game Design Document.md`. This repo implements its **MVP plan** section.
+The source of truth for design is `Host Game Design Document.md`. `main` is the MVP; `product-1` builds the whole document: four quarters, eight missions, three endings.
 
 ## Commands
 
 ```bash
-./verify.sh                    # the gate: import + 5 test parts in parallel, ~15 s. Run after every change.
+./verify.sh                    # the gate: import + 9 test parts, four at a time. Run after every change.
 ./verify.sh bargains systems   # only some parts
 ```
 
@@ -15,6 +15,8 @@ If `godot` is not on PATH, `verify.sh` falls back to `/Applications/Godot.app`; 
 ```bash
 # Look at it: renders staged moments to PNG (needs a display). --only limits the set.
 /Applications/Godot.app/Contents/MacOS/Godot --path . res://tools/screenshots.tscn -- --out=/abs/dir --only=street,bar
+# Places outside Night Shift: add --tour; names are City.places keys
+... res://tools/screenshots.tscn -- --tour --out=/abs/dir --only=selin_front,works_gate
 ```
 
 Do not use `--check-only --script` on game scripts: autoload names do not resolve there. `verify.sh` catches parse errors.
@@ -26,12 +28,14 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 | `scripts/main.gd` | Boot order, title, new game, continue. `scenes/main.tscn` is only this script. |
 | `scripts/autoload/game.gd` | Run state (Humanity, Power, Panic, clock, Grafts, relations), `incident()`, save, input map, registry of systems |
 | `scripts/autoload/sfx.gd` | All sound, synthesised at start-up |
-| `scripts/data/hosts.gd` | **All authored content**: hosts, Bargains, Grafts, barks, radio, memories |
+| `scripts/data/hosts.gd` | Authored content: hosts, Bargains, Grafts, barks, radio, memories, animals |
+| `scripts/data/missions.gd` | Story missions 2 to 8 as data; the step keys are documented at the top |
+| `scripts/settings.gd` | Player preferences (`user://settings.cfg`), separate from the save |
 | `scripts/data/mats.gd` | Shared material and mesh caches. Always go through these. |
-| `scripts/world/` | `city.gd` (geometry, navmesh, named places), `door.gd`, `interactable.gd`, `atmosphere.gd` |
+| `scripts/world/` | `city.gd` (ground, rivers, bridges, the Hill, navmesh, `places`, portals), `quarter_*.gd` and `confluence.gd` (the rest of the map), `seal.gd` (bridge barriers), `door.gd`, `interactable.gd`, `atmosphere.gd` |
 | `scripts/actors/` | `person.gd` (every body and its AI), `figure.gd` (looks, poses), `car.gd` |
 | `scripts/player/` | `player.gd` (the virus: infect, eject, dormancy, drive, shoot), `camera_rig.gd` |
-| `scripts/systems/` | `night_shift.gd`, `bargains.gd`, `population.gd` (spawns, Panic effects), `voice.gd` |
+| `scripts/systems/` | `night_shift.gd` (mission 1), `story.gd` (missions 2 to 8, endings), `company.gd` (trace, Hunters, drones, Burners), `bargains.gd`, `population.gd` (spawns, Panic effects), `voice.gd` |
 | `scripts/ui/` | `hud.gd` (all UI and modals), `overlay.gd` (drawn markers, minimap) |
 
 ## How it fits together
@@ -42,8 +46,14 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 - Every named location is a key in `City.places`. Routines, Bargain steps and missions refer to keys, not coordinates.
 - `Hud.choose()` and `Hud.card()` are awaitable and pause the tree. Tests set `Hud.auto_answer`.
 
+- Two pressures: `Game.panic` (public, falls when you lie low) and `Game.trace` (Meridian, rises when you lie low). `Company` spends trace; `City.QUARTERS[].reach` scales Panic by quarter.
+- `Story` runs every open mission at once and saves after each step. A step must be restageable from nothing: `resume()` calls `_enter()` on load.
+- Rooms off the street map (basement, apartment, bunker, vault) sit at x = -300 and are reached by `City.portal()`. `Story.route()` turns a goal in one into the stairs that lead there.
+- Strains (`Player.STRAINS`) unlock at `Game.STRAIN_STEPS` Power, one of two each time.
+
 ### Adding content
 
+- **Mission step:** an entry in `Missions.LIST`, plus a `Story` method if it needs a choice. The bot in the `missions` test part will play it without changes.
 - **Host:** entry in `Hosts.NAMED` (needs `spawn`, `routine`, `graft`) plus any new `City.places` keys.
 - **Bargain:** entry in `Hosts.BARGAINS`, referenced by the host's `bargain`. Steps use `use` (press) or `stay` (seconds). Special rewards go in `Bargains._advance()`.
 - **Graft effect:** give it an id, then check `Game.has_graft(id)` where it applies.
@@ -51,6 +61,10 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 
 ## Rules and traps
 
+- **Every scripted chase needs an entry in `_test_chases`.** It plays them as a slow player with no healing and fails if health drops under 30.
+- A step with `need` can never softlock: `Story._ensure()` spawns a replacement when everybody with that access is dead. Add new tags there.
+- An awning or roof hides anyone north of it. People the player must see stand south or east of cover.
+- Traffic further than 130 m from the player is asleep; people further than 75 m tick at 10 Hz.
 - The Hunter must stay escapable: `_tick_hunt` paces it between the host's walk and sprint, it staggers after each blow, and Bite throws it off. The `hunter` test part plays the chase as a slow, walking or cornered player. A bot that plays perfectly proves nothing about fairness.
 - Colliders must be made with `City._solid()` or `_prop()`: they also feed the navmesh. There is no other bake input.
 - Everything moves on y = 0. No gravity, no slopes.
@@ -65,8 +79,13 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 
 ## Decisions the design left open
 
-3 Graft slots, fixed. Touch 2 s, bite 1 s, coughing range 6 m. Dormancy is always a rat. A save starts you as a rat by the payphone. Grafts exist for named hosts only; strangers are left clean automatically.
+- 3 Graft slots, 4 after Red Dawn. Touch 2 s, bite 1 s, coughing range 6 m. Grafts exist for named hosts only.
+- Dormancy: usually a rat. Above 25 Humanity there is a rising chance of a dog, cat or pigeon; above 80, rarely a dying human. It costs 3 to 16 hours.
+- Strains: Cough or Quiet Fever (30 Power), Blood or Long Fever (50), Echo or Predator (70).
+- Subjects 1 to 9 died, 10 to 16 are Hunters, 17 is Ines, 18 to 29 are Burners, 30 was a schoolteacher who now wears Kemal's body.
+- Sealed bridges open for police, medical and government bodies, for rats and cats, and after Pavel's or Dragan's Bargain. Sewers (Luka) and the ferry (Nikos) go around them.
+- An ending returns to the title with the choice still open, so all three can be seen from one save.
 
-## Not built (outside the MVP)
+## Not built
 
-Dormancy time skip, other quarters and story missions, the Company beyond one scripted Hunter, Panic 4 to 6, cough and blood infection, language Grafts, pigeon and dog bodies.
+Per-quarter Panic meters (one city meter, scaled by quarter), a playable metro and trams, Dubois and Rusev as scenes of their own (Dubois is a host, Rusev is only named), voice recordings, export presets.

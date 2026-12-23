@@ -82,4 +82,15 @@ static func _vault(c: City) -> void:
 	c._light(v + Vector3(0, 3.4, -12), Color("7cf0ae"), 3.2, 13)
 	for x in [-9, 9]:
 		c._light(v + Vector3(x, 3, 2), Color("8fb8b0"), 1.8, 11)
-	c._light(v + Vector3(0, 3, 14), Color("b8c8c0"), 2.0, 13)
+	c._light(v + Vector3(0, 3, 14), Color("b8c8c0"), 2.6, 15)
+	c._light(v + Vector3(0, 3, 1), Color("9fd8c0"), 2.6, 14)
+	for k in ["a", "b", "c"]:
+		var p: Vector3 = {"a": Vector3(-14.6, 0, 12), "b": Vector3(14.6, 0, 12), "c": Vector3(-14.6, 0, -10)}[k]
+		Mats.add_box(c, v + p + Vector3(0, 1.2, 0), Vector3(0.5, 2.4, 1.4), Mats.solid(Color("6a4a3a")))
+		Mats.add_box(c, v + p + Vector3(-signf(p.x) * 0.4, 1.3, 0), Vector3(0.12, 0.8, 0.8), Mats.glow(Color("ff5a3a"), 2.4))
+		c._light(v + p + Vector3(-signf(p.x) * 1.6, 2.4, 0), Color("ff7a5a"), 2.2, 7)
+	# The feed: pipes from every cell to the big tank.
+	Mats.add_box(c, v + Vector3(0, 1.9, -16.4), Vector3(3.2, 3.8, 1.8), Mats.solid(Color("3a4a4a")))
+	Mats.add_box(c, v + Vector3(0, 2.0, -15.45), Vector3(2.4, 3.0, 0.1), Mats.glow(Color("5fe8a0"), 2.0))
+	for x in [-8.6, 8.6]:
+		Mats.add_box(c, v + Vector3(x, 0.14, 1), Vector3(0.3, 0.2, 11), Mats.glow(Color("2f8a5a"), 0.9))

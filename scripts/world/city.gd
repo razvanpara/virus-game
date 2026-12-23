@@ -12,7 +12,7 @@ const QUARTERS := [
 	{"id": "hill", "name": "The Hill", "c": Vector3(0, 0, 0), "xs": [-80.0, 0.0, 80.0], "zs": [-70.0, 0.0, 70.0], "rect": Rect2(-114, -102, 221, 204), "reach": 1.0},
 	{"id": "blocks", "name": "The Blocks", "c": Vector3(258, 0, 0), "xs": [-80.0, 0.0, 72.0], "zs": [-64.0, 0.0, 56.0], "rect": Rect2(151, -102, 221, 204), "reach": 0.7},
 	{"id": "zavod", "name": "Zavod", "c": Vector3(258, 0, 248), "xs": [-80.0, 0.0, 60.0], "zs": [-62.0, 0.0, 74.0], "rect": Rect2(151, 146, 221, 204), "reach": 0.8},
-	{"id": "port", "name": "Port and Government", "c": Vector3(0, 0, 248), "xs": [-70.0, 0.0, 80.0], "zs": [-70.0, 0.0, 50.0], "rect": Rect2(-114, 146, 221, 204), "reach": 1.5},
+	{"id": "port", "name": "The Port", "c": Vector3(0, 0, 248), "xs": [-70.0, 0.0, 80.0], "zs": [-70.0, 0.0, 50.0], "rect": Rect2(-114, 146, 221, 204), "reach": 1.5},
 ]
 const ISLAND := Rect2(112, 107, 34, 34)
 const CAUSEWAY := Rect2(102, 137, 15, 14)
@@ -122,6 +122,8 @@ func quarter_at(pos: Vector3) -> int:
 			if p.inside.distance_to(pos) < 36.0:
 				return quarter_at(p.outside)
 		return 0
+	if ISLAND.has_point(Vector2(pos.x, pos.z)):
+		return 3
 	return (0 if pos.z < 124.0 else 3) if pos.x < 129.0 else (1 if pos.z < 124.0 else 2)
 
 
@@ -362,7 +364,8 @@ func _bridge(r: Rect2, along_x: bool, cars: bool) -> void:
 				for z in [r.position.y + 6, r.end.y - 6]:
 					Mats.add_box(self, Vector3(x, 3, z), Vector3(0.8, 6, 0.8), steel)
 	var c := r.get_center()
-	_light(Vector3(c.x, 4.5, c.y), Color("ffb06a"), 3.0, 16)
+	for k in [-0.36, 0.0, 0.36]:
+		_light(Vector3(c.x + (r.size.x * k if along_x else 0.0), 4.5, c.y + (0.0 if along_x else r.size.y * k)), Color("ffb06a"), 3.0, 16)
 	var seal := Seal.new()
 	seal.position = Vector3(c.x, 0, c.y)
 	add_child(seal)

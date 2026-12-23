@@ -1,26 +1,38 @@
 extends Node
 ## Renders a set of staged moments to PNG for visual checks.
 ## godot --path . res://tools/screenshots.tscn -- --out=/abs/dir [--only=rat,bar]
+## Add --tour for the places outside Night Shift (names are City.places keys).
 
 var out := "user://shots"
 var only: PackedStringArray = []
+var tour := false
 var main: Node
 
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="): out = a.trim_prefix("--out=")
+		if a == "--tour": tour = true
 		if a.begins_with("--only="): only = a.trim_prefix("--only=").split(",")
 	DirAccess.make_dir_recursive_absolute(out)
 	Game.save_enabled = false
 	Game.save_path = "user://none.json"
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
-	await _shot("title", 1.5)
+	if not tour:
+		await _shot("title", 1.5)
 	Game.hud.auto_answer = 0
 	Game.hud._close_modal()
 	await main.new_game()
 	var pl := Game.player
+	if tour:
+		main.night_shift.step = NightShift.Step.DONE
+		Game.flags.night_shift_done = true
+		Game.hud.show_meters()
+		pl.possess(Game.population.spawn_stranger(Vector3(10, 0, 7)))
+		await _tour()
+		get_tree().quit()
+		return
 	await _shot("rat", 2.0)
 	pl.body.global_position = Game.city.places.vent_out + Vector3(1.6, 0, 5.4)
 	main.night_shift.step = NightShift.Step.GUARD
@@ -59,7 +71,7 @@ func _ready() -> void:
 	await _shot("driving", 2.6)
 	pl.bot_move = Vector3.ZERO
 	pl.exit_car()
-	Game.set_panic(75)
+	Game.set_panic(50)
 	Game.clock = 12 * 60
 	await _at(Vector3(34, 0, 6.5), "day_panic3", 1.6)
 	pl.body.vitality = pl.body.vitality_max * 0.06
@@ -68,12 +80,59 @@ func _ready() -> void:
 	Game.hud.auto_answer = -1
 	Game.bargains._make_offer(_find("ivanov"))
 	await _shot("choice", 0.6)
-	Game.hud._picked.emit(1)
 	await get_tree().create_timer(0.4).timeout
+	Game.hud._picked.emit(1)
+	await get_tree().create_timer(0.2).timeout
 	Game.hud._open_journal()
 	await _shot("journal", 0.4)
 	print("done")
 	get_tree().quit()
+
+
+## The rest of the city: one look at every place a mission goes.
+func _tour() -> void:
+	var pl := Game.player
+	Game.set_panic(0)
+	Game.clock = 19 * 60
+	var p := Game.city.places
+	Game.bargains.active.clear()
+	Game.population._drop_checkpoints()
+	Game.story._start_t = INF
+	for k in ["block14", "playground", "selin_front", "depot", "clinic", "own_grave", "squat", "apt_table", "works_gate", "vat2", "cell30", "rail", "canteen",
+			"ministry_gate", "ministry_desk", "lindqvist_front", "yard", "dock_b", "anchor", "culture_door", "culture_hall", "vault_mid", "tank_near"]:
+		if not only.is_empty() and k not in only:
+			continue
+		pl.body.vitality = pl.body.vitality_max
+		await _at(p[k], k, 1.0)
+	await _at(Vector3(129, 0, 1), "bridge", 1.2)
+	Game.story_steps = {"treiape": 2}
+	Game.story._enter("treiape")
+	await _at(p.tank_near + Vector3(-3, 0, 1), "thirty", 1.0)
+	Game.story_steps = {"reddawn": 4}
+	Game.story._enter("reddawn")
+	await _at(p.ines_front + Vector3(-2, 0, 1), "ines", 1.0)
+	Game.story_steps.clear()
+	Game.story._stage([])
+	if only.is_empty() or "pigeon" in only:
+		var b := Game.population.spawn(Hosts.animal("pigeon"), Vector3(100, 0, 90))
+		pl.possess(b)
+		pl.bot_move = Vector3(0.7, 0, 0.7)
+		await _at(Vector3(100, 0, 90), "pigeon", 2.5)
+		pl.bot_move = Vector3.ZERO
+	var s := Game.population.spawn_stranger(p.block14)
+	pl.possess(s)
+	Game.set_panic(80)
+	Game.company._drone_next = 0.0
+	Game.clock = 11 * 60
+	await _at(Vector3(258, 0, 32), "military", 4.0)
+	await _at(Vector3(112, 0, 0), "sealed", 1.2)
+	for a in ["dog", "cat"]:
+		var an := Game.population.spawn(Hosts.animal(a), Vector3(30, 0, 8))
+		pl.possess(an)
+		await _at(Vector3(30, 0, 8), a, 1.0)
+	Game.hud._open_settings()
+	await _shot("settings", 0.4)
+	Game.hud._close_modal()
 
 
 func _find(id: String) -> Person:

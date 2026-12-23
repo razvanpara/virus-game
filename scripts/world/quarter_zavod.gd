@@ -11,7 +11,7 @@ static func build(c: City) -> void:
 	c._enterable(o.x - 68, o.z - 50, o.x - 14, o.z - 15, 15, brick, {"s": [[o.x - 40, 3.0]], "e": [[o.z - 42, 2.0]]}, Color("4a4541"), 0.12)
 	c._door(o + Vector3(-40, 0, -15), 3.0, true, ["zavod"], "Red Dawn: works pass")
 	c._door(o + Vector3(-14, 0, -42), 2.0, false, ["zavod"], "Red Dawn: works pass")
-	c._sign("RED DAWN TRACTOR WORKS", o + Vector3(-41, 6.5, -14.7), Color("ff6a4a"), 120)
+	c._sign("RED DAWN TRACTOR WORKS", o + Vector3(-41, 6.5, -14.7), Color("ff6a4a"), 92)
 	c._inner(true, o.z - 34, o.x - 68, o.x - 14, [[o.x - 56, 2.0], [o.x - 24, 2.0]], Color("5b4a42"))
 	c._door(o + Vector3(-56, 0, -34), 2.0, true, ["zavod"], "Finishing shop: works pass")
 	for i in 5:   # the assembly line, half-built tractors
@@ -68,6 +68,17 @@ static func build(c: City) -> void:
 		c._tree(o.x + p[0], o.z + p[1])
 	c._prop(o + Vector3(-97, 0, 40), Vector3(7, 2.6, 5), Color("5a4b44"))   # Burner nest shed
 	c._light(o + Vector3(-92.6, 2, 40), Color("ff5a3a"), 1.8, 7)
+	# Furnace light, floodlit yards, oil drums and pallets.
+	for p in [[-46, -9], [-30, -9], [6, -30], [-10, 6]]:
+		c._light(o + Vector3(p[0], 4.4, p[1]), Color("ff8a4a"), 3.0, 16)
+	for p in [[-60, 24], [-28, 46], [-64, 58], [24, -13], [40, 36]]:
+		c._light(o + Vector3(p[0], 5, p[1]), Color("ffc58a"), 3.0, 18)
+	c._light(o + Vector3(-48, 2.4, -41), Color("ff5a3a"), 3.4, 9)
+	c._light(o + Vector3(-19, 2.6, -45), Color("9fb8c8"), 2.4, 8)
+	for p in [[-50, -11.5], [-48.8, -11.8], [-30, -12], [8, -24], [9.2, -23], [-68, 22], [-18, 47], [-17, 46], [44, 24], [-46, -31], [-26, -47]]:
+		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(0.9, 1.2, 0.9), Color("8a4a2a") if int(p[0]) % 2 else Color("3f5a6a"))
+	for p in [[-58, -10], [-24, 22], [-48, 46], [20, -12], [44, 30]]:
+		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(2.4, 0.8, 1.8), Color("7a5f3c"))
 	c.places.merge({
 		"works_gate": o + Vector3(-40, 0, -11), "works_floor": o + Vector3(-42, 0, -20), "works_floor2": o + Vector3(-22, 0, -20),
 		"vat1": o + Vector3(-62, 0, -41.6), "vat2": o + Vector3(-48, 0, -41.6), "vat3": o + Vector3(-34, 0, -41.6), "ines_front": o + Vector3(-19, 0, -43), "ines": o + Vector3(-19, 0, -46),

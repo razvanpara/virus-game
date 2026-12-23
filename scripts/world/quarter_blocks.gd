@@ -12,7 +12,7 @@ static func build(c: City) -> void:
 	# Panel slabs around the playground; Block 14 is the one with the green door.
 	c._block(o.x - 68, -53, o.x - 42, -42, 27, panel[0], 0.45)
 	c._block(o.x - 36, -53, o.x - 11, -42, 27, panel[1], 0.45)
-	c._sign("14", Vector3(o.x - 23, 6.4, -41.8), Color("9be3a0"), 200)
+	c._sign("14", Vector3(o.x - 23, 6.4, -41.8), Color("9be3a0"), 110)
 	c._prop(Vector3(o.x - 23, 0, -41.7), Vector3(2.2, 2.4, 0.4), Color("3f7a55"))
 	c._light(Vector3(o.x - 23, 3, -39.6), Color("ffd9a0"), 2.2, 8)
 	c._block(o.x - 71, -36, o.x - 61, -12, 24, panel[2], 0.45)
@@ -47,6 +47,14 @@ static func build(c: City) -> void:
 			Mats.add_box(c, p + Vector3(0, 1.0, 0), Vector3(3.6, 0.25, 0.9), Mats.solid(cloth[(i * 2 + k + 1) % 4]))
 	for p in [[-51, 22], [-29, 22], [-40, 34]]:
 		c._light(o + Vector3(p[0], 3.2, p[1]), Color("ffc27a"), 2.4, 12)
+	for i in 6:   # strings of bulbs between the rows
+		for k in 9:
+			Mats.add_box(c, o + Vector3(-66 + i * 11, 3.1 - absf(k - 4) * -0.06, 14 + k * 3.4), Vector3(0.14, 0.18, 0.14), Mats.glow([Color("ffcf7a"), Color("ff8a5a"), Color("9fe8d8")][(i + k) % 3], 3.0))
+	c._light(o + Vector3(-37, 3, 30), Color("ffd9a0"), 2.6, 9)
+	for p in [[-35, -24], [-18, -34], [-60, -39], [6, -28]]:
+		c._light(o + Vector3(p[0], 4.2, p[1]), Color("ffb06a"), 2.8, 15)
+	for p in [[-52, -39.6], [-14, -39.6], [-59, -8], [10, 12]]:   # bins and drifts by the stairwells
+		c._prop(o + Vector3(p[0], 0, p[1]), Vector3(1.8, 1.2, 1.1), Color("3f5a48"))
 	c._sign("SUNDAY MARKET, EVERY DAY", o + Vector3(-40, 4.6, 46), Color("ffd27a"), 80)
 	# Tram depot
 	c._enterable(o.x + 14, 14, o.x + 60, 42, 8, Color("6d6a5e"), {"s": [[o.x + 24, 5.0], [o.x + 48, 5.0]], "n": [[o.x + 36, 3.0]]}, Color("4c4f50"), 0.1)
@@ -84,7 +92,7 @@ static func build(c: City) -> void:
 	c.places.merge({
 		"block14": o + Vector3(-23, 0, -38.6), "playground": o + Vector3(-26, 0, -20.6), "playground2": o + Vector3(-41, 0, -25),
 		"school_gate": o + Vector3(37, 0, -21), "school_in": o + Vector3(40, 0, -28), "garage_nest": o + Vector3(52, 0, -9.4),
-		"selin_stall": o + Vector3(-40, 0, 26.4), "selin_front": o + Vector3(-40, 0, 30.6), "selin_watch1": o + Vector3(-33, 0, 33), "selin_watch2": o + Vector3(-47, 0, 22.5), "market_a": o + Vector3(-56, 0, 22), "market_b": o + Vector3(-23, 0, 33),
+		"selin_stall": o + Vector3(-36.6, 0, 28.2), "selin_front": o + Vector3(-37.4, 0, 30.8), "selin_watch1": o + Vector3(-33, 0, 33), "selin_watch2": o + Vector3(-47, 0, 22.5), "market_a": o + Vector3(-56, 0, 22), "market_b": o + Vector3(-23, 0, 33),
 		"depot": o + Vector3(42, 0, 36), "depot_office": o + Vector3(30, 0, 38), "clinic": o + Vector3(30, 0, 79), "clinic_desk_front": o + Vector3(27, 0, 80), "clinic_desk": o + Vector3(22, 0, 79),
 		"own_grave": o + Vector3(-34, 0, 87.6), "squat": o + Vector3(-95.5, 0, -45), "tram_stop9": o + Vector3(-12, 0, 6.6),
 		"apt_table": APARTMENT + Vector3(-1, 0, 1.6), "apt_box": APARTMENT + Vector3(-6.6, 0, -4), "apt_window": APARTMENT + Vector3(1, 0, -4.6), "daughter_door": o + Vector3(84, 0, -4),

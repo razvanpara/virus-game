@@ -3,8 +3,6 @@ extends StaticBody3D
 ## A bridge barrier. Down in normal times; from Panic 4 it closes the bridge to
 ## anyone whose body has no business crossing.
 
-const TAGS := ["police", "medical", "gov"]
-
 var active := false
 var _shape: CollisionShape3D
 var _model: Node3D
@@ -37,7 +35,7 @@ func setup(width: float, along_x: bool) -> void:
 
 
 static func lets_through(p: Person) -> bool:
-	return p.animal in ["rat", "pigeon", "cat"] or p.can_open(TAGS) or Game.flags.get("vouched", false) or Game.flags.get("route", false)
+	return p.animal in ["rat", "pigeon", "cat"] or p.passes_cordon() or Game.flags.get("route", false)
 
 
 func _process(delta: float) -> void:

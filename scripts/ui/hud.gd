@@ -185,9 +185,12 @@ func _build_hud() -> void:
 	_hud.visible = false
 	_root.add_child(_hud)
 
-	var tl := _column(Control.PRESET_TOP_LEFT, Vector2(28, 22), 420)
+	var tl := _column(Control.PRESET_TOP_LEFT, Vector2(28, 22), 370)
 	_obj = _label(tl, 25)
 	_obj_sub = _label(tl, 16, DIM)
+	for l in [_obj, _obj_sub]:   # keep clear of the radio line
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 370
 	_bargain = _label(tl, 18, AMBER)
 	_toast_box = VBoxContainer.new()
 	_toast_box.add_theme_constant_override("separation", 8)
@@ -199,6 +202,7 @@ func _build_hud() -> void:
 	var tr := _column(Control.PRESET_TOP_RIGHT, Vector2(-268, 22), 240)
 	tr.offset_left = -268
 	tr.offset_right = -28
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_clock = _label(tr, 24)
 	_panic_l = _label(tr, 18, DIM)
 	_panic_bar = Control.new()
@@ -209,6 +213,7 @@ func _build_hud() -> void:
 	_wanted = _label(tr, 18, RED)
 	for l in [_clock, _panic_l, _trace, _wanted]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_wanted.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	var bl := _column(Control.PRESET_BOTTOM_LEFT, Vector2.ZERO, 300)
 	bl.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -424,7 +429,8 @@ func _update_fx(pl: Player, b: Person) -> void:
 	# The protagonist's green creeps in as Power rises and Humanity falls.
 	var creep := clampf((Game.power - Game.humanity + 55.0) / 130.0, 0.0, 0.75) if _meters_on else 0.0
 	if b.is_animal:
-		_set_fx(0.75, 0.55, 0.15 + f * 0.5, Color(0.25, 0.55, 0.3).lerp(Color(0.7, 0.1, 0.05), f), f * 0.5)
+		var low := b.animal == "rat"   # only the rat sees the world as smell and blur
+		_set_fx(0.75 if low else 0.2, 0.55 if low else 0.15, 0.15 + f * 0.5, Color(0.25, 0.55, 0.3).lerp(Color(0.7, 0.1, 0.05), f), f * 0.5)
 	elif pl.mode == Player.Mode.EJECT:
 		_set_fx(0.9, 0.7, 0.8, Color(0.15, 0.75, 0.3), 0.6)
 	else:
@@ -450,7 +456,7 @@ func _update_objective() -> void:
 		markers.append({"pos": Story.route(t.pos), "color": AMBER})
 	_bargain.text = "\n".join(lines)
 	_bargain.visible = not lines.is_empty()
-	if Game.flags.get("night_shift_done", false) and lines.is_empty():
+	if Game.flags.get("night_shift_done", false) and lines.is_empty() and not Game.city.in_basement(Game.player.focus_position()):
 		for p in leads():
 			if Game.city.quarter_at(p.global_position) == Game.quarter:
 				markers.append({"pos": p.global_position, "color": Color("d9c48f")})
