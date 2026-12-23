@@ -18,7 +18,7 @@ const NAMED := {
 		"routine": [{"at": "guard_chair", "act": "sleep", "dur": 9999.0}],
 		"intro": ["What... who is moving my hand? Matko Boska, that is not me.", "I had a stroke. Tell me I had a stroke.", "You are IN there. You are in my head."],
 		"idle": ["My daughter starts at the good school in January. Four hundred a month. Four hundred.", "I unloaded ships for twenty years. This was meant to be the quiet job.", "Third floor lights at 3 a.m. I never wrote it down. They asked me not to."],
-		"bargain": "insulin",
+		"bargain": "insulin", "hint": "Tomasz still needs his insulin.",
 		"graft": {"id": "night_codes", "name": "Night Rounds", "keep": "Every building schedule and door code in the city. Staff doors open for you.", "cost": "He turns up at work and remembers no codes. By Friday he has no job, and no school fees."},
 	},
 	"okafor": {
@@ -39,7 +39,7 @@ const NAMED := {
 		"routine": [{"at": "bus_stop", "act": "phone", "dur": 45.0}, {"at": "hosp_lobby", "act": "work", "dur": 20.0}],
 		"intro": ["Fever, onset in seconds. Not a stroke. Not drugs. Then what are you?", "Whatever you are, you are using my hands. Be careful with them."],
 		"idle": ["Eleven hours on shift. You could at least sit us down.", "They bill the bandages to the dead here. Did you know that?", "Steady. I am always steady."],
-		"bargain": "operation",
+		"bargain": "operation", "hint": "A surgeon keeps checking the time at the tram stop by the hospital.",
 		"graft": {"id": "steady_hands", "name": "Steady Hands", "keep": "Her hands and her medicine. Every host lasts a quarter longer, and your aim stops shaking.", "cost": "The tremor starts at breakfast. She may never operate again."},
 	},
 	"dragan": {
@@ -50,7 +50,7 @@ const NAMED := {
 		"routine": [{"at": "police_desk", "act": "work", "dur": 25.0}, {"at": "police_smoke", "act": "phone", "dur": 25.0}, {"at": "square_bench2", "act": "phone", "dur": 25.0}],
 		"intro": ["I know what an arrest feels like. This is one.", "Twenty years, and I am hijacked by a cold."],
 		"idle": ["Miro bought the coffee. Every morning. I still order two.", "Half this street pays my captain. The other half is my captain.", "Do not touch my gun. I mean that."],
-		"bargain": "partner",
+		"bargain": "partner", "hint": "An inspector at the police station still orders two coffees.",
 		"graft": {"id": "marksman", "name": "Marksmanship", "keep": "His aim, his badge number and his gun. You carry them in any body.", "cost": "Nightmares. He is flagged unfit, and they take the badge."},
 	},
 	"ivanov": {
@@ -61,7 +61,7 @@ const NAMED := {
 		"routine": [{"at": "square_bench1", "act": "sleep", "dur": 70.0}, {"at": "monument", "act": "idle", "dur": 20.0}],
 		"intro": ["Ah. Someone has come in. Wipe your feet.", "At my age, company is company."],
 		"idle": ["I speak three languages badly. Olena spoke one, beautifully.", "Nobody knows what the monument is for. I built it. I do not know either.", "You are young. I can hear it."],
-		"bargain": "grave",
+		"bargain": "grave", "hint": "An old man sleeps on a bench in the square, facing the cemetery.",
 		"graft": {"id": "overlooked", "name": "Overlooked", "keep": "Fifty years of being ignored. People take a third longer to notice your touch.", "cost": "He sits by a stone with a woman's name on it, and wonders whose it is."},
 	},
 	"nurse": {
@@ -114,6 +114,120 @@ const NAMED := {
 		"idle": ["Nobody looks at the pizza guy. I have been in the Ministry. I have been in the MORGUE.", "Shortcut on the left. No, the other left."],
 		"graft": {"id": "shortcuts", "name": "Shortcuts", "keep": "He knows every corner in Sarnov. Anything you drive is faster and grips better.", "cost": "He gets lost on his own street. They give his route to someone else."},
 	},
+	"selin": {
+		"name": "Selin Arslan", "job": "Stallholder", "cares": "her brother",
+		"vit": 260.0, "speed": 3.6, "fear": 0.3, "trust": 5.0, "pitch": 1.3, "swear": "Allah Allah",
+		"access": [], "coat": "b0563f", "hair": "1b1512", "skin": "c9966f", "long": true,
+		"spawn": "selin_stall",
+		"routine": [{"at": "selin_stall", "act": "work", "dur": 9999.0}],
+		"intro": ["...Who is that? Who is humming?", "I know that song. Nobody else knows that song."],
+		"idle": ["Kettles, radios, one good coat. Everything on this table was somebody's.", "I still call him. It rings in a drawer somewhere, I think.", "They gave me an urn. It was too light."],
+		"graft": {"id": "lullaby", "name": "Her Voice", "keep": "The end of the song. You always know the way back to it.", "cost": "She stops singing at the stall. She stops calling the number. She could not tell you when."},
+	},
+	"pavel": {
+		"name": "Pavel Horak", "job": "Father", "cares": "his son Misko",
+		"vit": 260.0, "speed": 3.5, "fear": 0.6, "trust": 20.0, "pitch": 0.9, "swear": "Sakra",
+		"access": [], "coat": "4f5f45", "hair": "4a3524", "skin": "e0b79a",
+		"spawn": "playground",
+		"routine": [{"at": "playground", "act": "phone", "dur": 40.0}, {"at": "tram_stop9", "act": "phone", "dur": 25.0}, {"at": "depot", "act": "work", "dur": 40.0}],
+		"intro": ["No. Not today. Any day but today.", "I drive the nine. I have never crashed. Please do not make me crash."],
+		"idle": ["He is seven. He counts trams. He is up to four hundred.", "I know every checkpoint on the line. They wave at the nine.", "His mother picks him up on Fridays. This is not Friday."],
+		"bargain": "school", "hint": "A tram driver by the playground keeps looking at his watch.",
+		"graft": {"id": "charm", "name": "Easy Charm", "keep": "Everybody likes him. When somebody catches you touching them, they laugh it off.", "cost": "There is a cake in the fridge. He cannot think who it is for. Misko is eight."},
+	},
+	"tenant": {
+		"name": "Marta Klein", "job": "New tenant", "cares": "a door that locks",
+		"vit": 240.0, "speed": 3.4, "fear": 0.7, "trust": 15.0, "pitch": 1.1, "swear": "Verdammt",
+		"access": [], "coat": "6f7f6a", "hair": "8a6a4a", "skin": "edc9ae", "long": true,
+		"spawn": "apt_window",
+		"routine": [{"at": "apt_window", "act": "phone", "dur": 50.0}, {"at": "apt_table", "act": "work", "dur": 40.0}],
+		"intro": ["I locked it. I locked it twice. How did you get IN?", "This is my flat. This is my HEAD."],
+		"idle": ["The last tenant left a box. I could not throw it out. I do not know why.", "First place I have had with my own key.", "Somebody puts flowers by the stairs on Sundays. Not for me."],
+		"graft": {"id": "ordinary", "name": "Ordinary Face", "keep": "Nobody can describe her afterwards. Police forget the body you are in much sooner.", "cost": "The neighbours ask who she is. The landlord has never seen her before. Her key stops working."},
+	},
+	"luka": {
+		"name": "Luka Moravec", "job": "Addict", "cares": "eleven days clean",
+		"vit": 170.0, "speed": 3.3, "fear": 0.5, "trust": 25.0, "pitch": 0.95, "swear": "Doprdele",
+		"access": [], "coat": "57503f", "hair": "3a2a20", "skin": "e0b79a",
+		"spawn": "squat",
+		"routine": [{"at": "squat", "act": "idle", "dur": 45.0}, {"at": "tram_stop9", "act": "sleep", "dur": 60.0}],
+		"intro": ["Oh good. A new voice. The old ones were getting boring.", "Are you the kind that wants something? Everybody wants something."],
+		"idle": ["Under the third bridge there is a door. Under the door there is a city.", "Eleven days. Do you know how long a day is?", "The people down there looked after me. Better than up here."],
+		"bargain": "rehab", "hint": "Somebody at the Squats by the river has been clean for eleven days.",
+		"graft": {"id": "contacts", "name": "Street Contacts", "keep": "People who see everything and tell nobody. Meridian finds you a third more slowly.", "cost": "He knows nobody to call. By evening he has found somebody to sell to him."},
+	},
+	"reznik": {
+		"name": "Anton Reznik", "job": "Pensioner", "cares": "being let in",
+		"vit": 210.0, "speed": 3.0, "fear": 0.2, "trust": 30.0, "pitch": 0.7, "swear": "Hovno",
+		"access": [], "coat": "3f3a44", "hair": "9a958c", "skin": "e0b79a", "cap": "2c2830",
+		"spawn": "playground2",
+		"routine": [{"at": "playground2", "act": "phone", "dur": 50.0}, {"at": "tram_stop9", "act": "phone", "dur": 30.0}],
+		"intro": ["Well. This is convenient.", "You can walk me about, can you? My legs are not what they were."],
+		"idle": ["She moved without telling me. Can you imagine. Her own father.", "A family should settle things indoors.", "I have the address. I always get the address."],
+		"bargain": "daughter", "hint": "An old man near the playground only wants to see his daughter.",
+	},
+	"gregor": {
+		"name": "Gregor Baltag", "job": "Assembly worker", "cares": "his brother Ilie",
+		"vit": 290.0, "speed": 3.3, "fear": 0.4, "trust": 15.0, "pitch": 0.6, "swear": "Drace",
+		"access": ["zavod"], "coat": "8a5a2a", "hair": "2a1f18", "skin": "c9966f", "cap": "b98a2a",
+		"spawn": "canteen",
+		"routine": [{"at": "canteen", "act": "phone", "dur": 40.0}, {"at": "canteen_out", "act": "phone", "dur": 25.0}, {"at": "works_gate", "act": "idle", "dur": 25.0}],
+		"intro": ["Is this the paint fumes? They said there were no fumes.", "Get out of my arms. I need my arms."],
+		"idle": ["We have not built a tractor since spring. Nobody asks what we build.", "The finishing shop. You go in for a bonus. You do not come out for lunch.", "Ilie owes me forty. He can keep it, if he turns up."],
+		"bargain": "brother", "hint": "A worker in the Kantina sets out two bowls and eats from one.",
+		"graft": {"id": "strong_back", "name": "Strong Back", "keep": "Thirty years of lifting, and his works pass. You throw a Hunter off for far longer.", "cost": "His back goes on the Tuesday. There is no other work he knows. Nobody looks for Ilie now."},
+	},
+	"bruna": {
+		"name": "Bruna Tavares", "job": "Smuggler", "cares": "never being cold again",
+		"vit": 280.0, "speed": 3.8, "fear": 0.2, "trust": 10.0, "pitch": 1.0, "swear": "Caralho",
+		"access": ["cold"], "coat": "2f4a4f", "hair": "241a16", "skin": "8a5a3c",
+		"spawn": "signal_box",
+		"routine": [{"at": "signal_box", "act": "phone", "dur": 40.0}, {"at": "rail2", "act": "idle", "dur": 20.0}, {"at": "cold_gate", "act": "phone", "dur": 25.0}],
+		"intro": ["Whatever they are paying you, I can do ten percent more.", "Ah. No body. So you cannot be paid. That is a problem."],
+		"idle": ["Frozen fish on paper. It is never fish.", "One cell in the back of Number Four. Empty for years. They still heat it.", "I slept in a truck at minus twenty. Once. Never again."],
+		"graft": {"id": "cold_blood", "name": "Cold Blood", "keep": "Her keys to the Cold Store and her nerve. The cold does not touch you, and fever shows much later.", "cost": "She cannot get warm. Four coats, a stove, July. She cannot get warm."},
+	},
+	"nikos": {
+		"name": "Nikos Vlahos", "job": "Docker", "cares": "the boat he is building",
+		"vit": 300.0, "speed": 3.3, "fear": 0.3, "trust": 20.0, "pitch": 0.55, "swear": "Gamoto",
+		"access": [], "coat": "2f4f6a", "hair": "6a6560", "skin": "c9966f", "cap": "20303f",
+		"spawn": "dock_a",
+		"routine": [{"at": "dock_a", "act": "work", "dur": 35.0}, {"at": "anchor", "act": "phone", "dur": 35.0}, {"at": "ferry_port", "act": "idle", "dur": 20.0}],
+		"intro": ["Seasick. On land. That is new.", "You are heavy for something with no weight."],
+		"idle": ["Eleven metres. Oak. She will be called Eleni, or she will be called nothing.", "The ferry captain owes me. Everybody owes me. It is how a port works.", "Meridian's crates hum. Fish does not hum."],
+		"bargain": "crate", "hint": "A docker at the Port is short one crate and one favour.",
+		"graft": {"id": "sea_legs", "name": "Sea Legs", "keep": "He has been hit by everything a dock has. Every host you ride takes a quarter less harm.", "cost": "The boat is under a sheet. He walks around it sometimes. He cannot see what it was going to be."},
+	},
+	"mirela": {
+		"name": "Mirela Pop", "job": "Translator", "cares": "saying exactly what was meant",
+		"vit": 250.0, "speed": 3.6, "fear": 0.4, "trust": 20.0, "pitch": 1.2, "swear": "Doamne",
+		"access": [], "coat": "5a3f6a", "hair": "3b2417", "skin": "edc9ae", "long": true,
+		"spawn": "fountain",
+		"routine": [{"at": "fountain", "act": "phone", "dur": 40.0}, {"at": "office_door", "act": "phone", "dur": 30.0}, {"at": "tower_plaza", "act": "idle", "dur": 15.0}],
+		"intro": ["You are not speaking. You are... meaning. Directly. How lovely. How awful.", "I should be frightened in at least one of my languages."],
+		"idle": ["The minister says 'regrettable'. I am told to translate it as 'planned'.", "Seven languages, and nobody has asked me a question in any of them today.", "There is no word for it. There is never a word for it."],
+		"graft": {"id": "tongues", "name": "Tongues", "keep": "Seven languages. You meet every new host in their own, and they fear you less.", "cost": "She opens her mouth in the meeting, and it is only sound. In all seven."},
+	},
+	"falk": {
+		"name": "Otto Falk", "job": "Deputy minister", "cares": "never being the one who signed it",
+		"vit": 230.0, "speed": 3.1, "fear": 0.8, "trust": 5.0, "pitch": 0.85, "swear": "Himmel",
+		"access": ["gov"], "coat": "2a2a33", "hair": "8a7a60", "skin": "edc9ae",
+		"spawn": "ministry_gate",
+		"routine": [{"at": "ministry_gate", "act": "phone", "dur": 40.0}, {"at": "fountain", "act": "phone", "dur": 25.0}, {"at": "customs", "act": "phone", "dur": 25.0}],
+		"intro": ["I was not informed of this. I want it noted that I was not informed.", "Is this covered? This must be covered."],
+		"idle": ["I only countersign. Somebody else always signs first.", "Four hundred a dose. I said it was high. Quietly. To nobody.", "The bunker has a piano. Did you know? For morale."],
+		"graft": {"id": "right_papers", "name": "Right Papers", "keep": "His pass, his stamps and his bored expression. Government doors and checkpoints open.", "cost": "There is a document with his name on it. Only his. First signature."},
+	},
+	"dubois": {
+		"name": "Marguerite Dubois", "job": "CEO, Meridian", "cares": "never being touched by it",
+		"vit": 240.0, "speed": 3.4, "fear": 0.15, "trust": 0.0, "pitch": 1.0, "swear": "Merde",
+		"access": ["gov", "exec"], "coat": "e6e0d2", "hair": "b9b2a4", "skin": "edc9ae", "long": true,
+		"spawn": "ministry_office",
+		"routine": [{"at": "ministry_office", "act": "phone", "dur": 9999.0}],
+		"intro": ["Ah. You are the liability.", "I have never set foot in the laboratory. It seems the laboratory has come to me."],
+		"idle": ["Outbreaks are weather. We sell umbrellas.", "Viktor cries, you know. Afterwards. It has never once stopped him.", "Name a number. Everyone I have ever met was a number."],
+		"graft": {"id": "entitlement", "name": "Entitlement", "keep": "Every door in the city assumes you own it. Even an arrest takes twice as long.", "cost": "The lawyers stop calling back. The board has never heard of her. Somebody touches her arm and says: next, please."},
+	},
 }
 
 ## Steps: at = place key, use = hold/press to interact, stay = seconds to wait there.
@@ -153,6 +267,52 @@ const BARGAINS := {
 		"declined": "No. Well. I am used to no.",
 		"reward": "You remember something: a small kitchen, a kettle, Selin singing the wrong words on purpose.",
 		"broken": "The gate is closed now. It does not matter. It does not matter.",
+	},
+	"school": {
+		"title": "By Four O'Clock", "limit": 400.0, "by": 960.0, "hours": [8, 15], "flag": "route",
+		"ask": "What time is it? My son finishes at four. Four. If I am not there he waits outside, he does not go back in, he is stubborn, it is minus eleven. School Number Nine. Be there by four and I will show you how the nine gets past every checkpoint in this city.",
+		"steps": [{"at": "school_gate", "text": "Pick up Misko from School No. 9", "use": "\"Papa! Four hundred and six!\""}, {"at": "block14", "text": "Walk Misko home to Block 14", "stay": 3.0, "staytext": "He is counting the stairs."}],
+		"thanks": "He told me about a tram with a dent. Eleven minutes about a dent. ...Take the line under the wires. They never stop the nine.",
+		"declined": "He is SEVEN. You will not get one straight step out of me.",
+		"reward": "Pavel's route: checkpoints wave your car through, and sealed bridges open.",
+		"broken": "A neighbour found him at six. His lips were blue. He asked if he had counted wrong.",
+	},
+	"rehab": {
+		"title": "Eleven Days", "limit": 420.0, "flag": "underground",
+		"ask": "There is a clinic. St. Anna. No questions. I have walked to it nine times and turned round nine times, because of who stands on the way. You have the legs now. Do not let me stop. Whatever I say to you, do not let me stop.",
+		"steps": [{"at": "clinic_desk_front", "text": "Get Luka to St. Anna Clinic", "stay": 5.0, "staytext": "He is signing his own name."}],
+		"thanks": "I said some things on the way. I did not mean the last one. ...Knock twice on any grate. Say Luka is inside.",
+		"declined": "No, that is fair. That is what I would say too.",
+		"reward": "The city underground knows you. Any body can now use the sewers.",
+		"broken": "It is all right. Honestly. Ten was always my best number.",
+	},
+	"daughter": {
+		"title": "Take Me to My Daughter", "limit": 420.0, "lie": true,
+		"ask": "All I want is to see my daughter. She lives past the market, on the far side. I have not seen her in two years. An old man and his daughter. What could be simpler?",
+		"truth": "You go down past the voice, where he keeps things. A hallway. A court stamp: two hundred metres, five years. A woman's arm in plaster. She moved without telling him.",
+		"steps": [{"at": "daughter_door", "text": "Take Mr. Reznik to his daughter's door", "use": "Ring the bell"}],
+		"thanks": "There she is. Hello, sweetheart. Did you think I would not find you?",
+		"declined": "Then we will both be uncomfortable. I am patient.",
+		"reward": "She screamed before the door was fully open. You gave your word, and you kept it.",
+		"broken": "You are as soft as she is.",
+	},
+	"brother": {
+		"title": "Two Bowls", "limit": 480.0, "flag": "works_open",
+		"ask": "My brother went into the finishing shop for a bonus shift. Nine days ago. They say he quit. He would not quit, he owes me forty. There is a wagon in the rail yard they load at night. Look inside. I cannot. I have tried.",
+		"steps": [{"at": "rail", "text": "Look inside the wagon in the rail yard", "use": "Open the wagon"}, {"at": "canteen_bar_front", "text": "Take Gregor back to the Kantina", "stay": 4.0, "staytext": "One bowl."}],
+		"thanks": "His jacket. His tag. Seventeen other tags. ...The side door at the works sticks. Push low. Go and break something.",
+		"declined": "Then you work for them. Everybody works for them.",
+		"reward": "The doors of Red Dawn are open to any body you wear.",
+		"broken": "I set out two bowls tonight. I will set out two tomorrow.",
+	},
+	"crate": {
+		"title": "Short One Crate", "limit": 420.0, "flag": "ferry",
+		"ask": "The captain's crate is in the container yard and my name is on the sheet. If it is not on the ferry I lose my place on the dock, and then who finishes Eleni? Carry it for me. You lift, I complain.",
+		"steps": [{"at": "yard", "text": "Fetch the captain's crate from the container yard", "use": "Pick up the crate"}, {"at": "ferry_port", "text": "Bring it to the ferry", "use": "Hand it over"}],
+		"thanks": "Good. Now he owes you as well. Bridges close. Water does not.",
+		"declined": "Eleven metres of oak, and you say no. Fine. I am heavy when I want to be.",
+		"reward": "The ferry takes you to any quarter, in any body, sealed bridges or not.",
+		"broken": "They gave my hook to somebody's nephew.",
 	},
 }
 
@@ -227,6 +387,9 @@ const RADIO := [
 	["Radio Sarnov. A video of a man coughing has more views than our entire station.", "Radio Sarnov. The Ministry says it is only a cold. The Ministry has gone home early.", "Radio Sarnov. Meridian Biosciences reminds you: stay calm, and stay a customer."],
 	["Radio Sarnov. Masks are now recommended. Masks are also now sold out.", "Radio Sarnov. Temperature checks on the Hill. If you are hot, please be hot elsewhere.", "Radio Sarnov. Meridian says a vaccine is months away, or weeks, depending on the price."],
 	["Radio Sarnov. Checkpoints are active on the Hill. Bring papers. Bring better papers.", "Radio Sarnov. The hospital is closed to anybody who is sick.", "Radio Sarnov. If you feel feverish, do not run. They really dislike running."],
+	["Radio Sarnov. The bridges are closed. If you are on the wrong side of the river, you are now on the right one.", "Radio Sarnov. Curfew is at eight. The mayor's yacht has been seen leaving, which it does not exist to do.", "Radio Sarnov. Districts are sealed for your comfort."],
+	["This is a recorded message. Remain indoors. This is a recorded message.", "This is a recorded message. Persons with a fever will be assisted. Do not run from assistance."],
+	["This is a recorded message. The vaccine is coming. Have payment ready.", "This is a recorded message. Four hundred. Exact change is appreciated."],
 ]
 
 const MEMORIES := [
@@ -235,6 +398,7 @@ const MEMORIES := [
 	{"need": 30, "text": "A voice, close to your ear: \"He won't be missed.\""},
 	{"need": 45, "text": "A song from a kitchen radio. You know all of it but the ending."},
 	{"need": 55, "text": "You have a sister. Selin. She still pays for a phone number that is yours."},
+	{"need": 60, "text": "You copied files. A blue folder, behind the mops. You were going to tell somebody."},
 	{"need": 65, "text": "Selin's face. The gap in her teeth. How she laughs before the joke is finished."},
 ]
 
@@ -258,9 +422,34 @@ static func cop(rng: RandomNumberGenerator) -> Dictionary:
 	return d
 
 
+const ANIMALS := {
+	"rat": {"name": "Rat", "vit": 110.0, "speed": 3.6, "text": "Bites. Fits through gaps, under doors and down sewers."},
+	"cat": {"name": "Stray cat", "vit": 120.0, "speed": 4.2, "text": "People let a cat come close."},
+	"dog": {"name": "Stray dog", "vit": 140.0, "speed": 4.6, "text": "Fast. People bend down to it."},
+	"pigeon": {"name": "Pigeon", "vit": 80.0, "speed": 6.2, "text": "Flies over roofs and rivers. Stand still to come down."},
+}
+
+
+static func animal(kind: String) -> Dictionary:
+	var d := {"job": kind.capitalize(), "cares": "", "fear": 0.0, "trust": 0.0, "pitch": 2.0, "swear": "",
+		"access": [], "intro": [], "idle": [], "animal": kind}
+	d.merge(ANIMALS[kind])
+	return d
+
+
 static func rat() -> Dictionary:
-	return {"name": "Lab rat", "job": "Rat", "cares": "", "vit": 110.0, "speed": 3.6, "fear": 0.0, "trust": 0.0,
-		"pitch": 2.0, "swear": "", "access": [], "intro": [], "idle": [], "rat": true}
+	return animal("rat")
+
+
+static func soldier(rng: RandomNumberGenerator) -> Dictionary:
+	var d := cop(rng)
+	d.merge({"job": "Soldier", "soldier": true, "coat": "56603f", "cap": "3f4a30", "access": ["police", "gov"]}, true)
+	return d
+
+
+static func hunter() -> Dictionary:
+	return {"name": "Hunter", "job": "Hunter", "hunter": true, "vit": 9999.0, "speed": 5.5, "fear": 0.0,
+		"trust": 0.0, "pitch": 0.4, "access": ["staff", "lab", "zavod", "cold", "gov", "exec"], "coat": "3b1f1f", "hair": "191112", "skin": "a79a8f", "intro": [], "idle": []}
 
 
 static func tone(trust: float) -> String:
@@ -274,13 +463,13 @@ static func bark(event: String, trust: float) -> String:
 
 static func graft_by_id(id: String) -> Dictionary:
 	for k in NAMED:
-		if NAMED[k].graft.id == id:
+		if NAMED[k].has("graft") and NAMED[k].graft.id == id:
 			return NAMED[k].graft
 	return {}
 
 
 static func owner_of_graft(id: String) -> String:
 	for k in NAMED:
-		if NAMED[k].graft.id == id:
+		if NAMED[k].has("graft") and NAMED[k].graft.id == id:
 			return k
 	return ""

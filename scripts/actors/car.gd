@@ -39,7 +39,7 @@ func setup(kind_: String, seed_ := 0) -> void:
 	_max = t.max
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 4
-	collision_mask = 1 | 4
+	collision_mask = 1 | 4 | 8
 	var s := CollisionShape3D.new()
 	var b := BoxShape3D.new()
 	b.size = Vector3(1.8, 1.4, 4.1)
@@ -256,7 +256,7 @@ func _drive_ai(delta: float) -> void:
 func _blocked() -> bool:
 	var inv := global_transform.affine_inverse()
 	for p in Game.people:
-		if p.in_car or p.is_rat:
+		if p.in_car or p.is_animal:
 			continue
 		var l: Vector3 = inv * p.global_position
 		if l.z < -1.0 and l.z > -7.5 and absf(l.x) < 1.5:

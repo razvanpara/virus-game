@@ -95,7 +95,7 @@ func _draw_objectives(cam: Camera3D) -> void:
 			continue
 		var pos: Vector3 = o.pos
 		var d: float = pos.distance_to(Game.player.focus_position())
-		if d < 2.5 or d > 250.0:
+		if d < 2.5:
 			continue
 		var p := _screen(cam, pos + Vector3(0, 2.2, 0))
 		var r := Rect2(Vector2(70, 120), size - Vector2(140, 260))
@@ -125,11 +125,23 @@ func _draw_map(pl: Player) -> void:
 	var me := pl.focus_position()
 	draw_circle(c, rad + 3, Color(0.02, 0.03, 0.04, 0.9))
 	draw_circle(c, rad, Color(0.11, 0.13, 0.15, 0.92))
-	for x in [-80.0, 0.0, 80.0]:
-		_map_line(c, rad, Vector3(x, 0, -72) - me, Vector3(x, 0, 72) - me, 11, Color("363d43"))
-	for z in [-70.0, 0.0, 70.0]:
-		_map_line(c, rad, Vector3(-82, 0, z) - me, Vector3(110.0 if z == 0.0 else 82.0, 0, z) - me, 11, Color("363d43"))
-	_map_line(c, rad, Vector3(129, 0, -120) - me, Vector3(129, 0, 120) - me, 40, Color("20404d"))
+	var water := Color("20404d")
+	_map_line(c, rad, Vector3(129, 0, -120) - me, Vector3(129, 0, 370) - me, 40, water)
+	_map_line(c, rad, Vector3(-130, 0, 124) - me, Vector3(390, 0, 124) - me, 40, water)
+	var isl := City.ISLAND.get_center()
+	_map_line(c, rad, Vector3(isl.x - 16, 0, isl.y) - me, Vector3(isl.x + 16, 0, isl.y) - me, 30, Color("3b4448"))
+	var road := Color("363d43")
+	for q in City.QUARTERS:
+		for x in q.xs:
+			_map_line(c, rad, q.c + Vector3(x, 0, q.zs[0]) - me, q.c + Vector3(x, 0, q.zs[2]) - me, 11, road)
+		for z in q.zs:
+			_map_line(c, rad, q.c + Vector3(q.xs[0], 0, z) - me, q.c + Vector3(q.xs[2], 0, z) - me, 11, road)
+	for i in City.BRIDGES.size():
+		var br: Rect2 = City.BRIDGES[i][0]
+		var mid := br.get_center()
+		var half := Vector3(br.size.x / 2 + 22, 0, 0) if City.BRIDGES[i][1] else Vector3(0, 0, br.size.y / 2 + 26)
+		var shut: bool = Game.city.seals[i].active and not Seal.lets_through(pl.body)
+		_map_line(c, rad, Vector3(mid.x, 0, mid.y) - half - me, Vector3(mid.x, 0, mid.y) + half - me, 10 if City.BRIDGES[i][2] else 4, Color("7a3a34") if shut else road)
 	for b in Game.city.buildings:
 		if b.has("canopy"):
 			continue
@@ -148,9 +160,13 @@ func _draw_map(pl: Player) -> void:
 			_map_dot(c, rad, p.global_position - me, 3.5, Color("ff4a3a") if p.state == Person.State.CHASE else Color("6fa0ff"), false)
 		elif p.is_hunter:
 			_map_dot(c, rad, p.global_position - me, 5, RED, true)
-	for k in Game.city.checkpoint_sites.size() if not Game.population.checkpoints.is_empty() else 0:
-		_map_dot(c, rad, Game.city.checkpoint_sites[k] - me, 5, AMBER, false)
-	if pl.body.is_rat:
+		elif p.is_burner and Game.flags.get("scent", false):
+			_map_dot(c, rad, p.global_position - me, 4, Color("ff8a5a"), false)
+	for cp in Game.population.checkpoints:
+		_map_dot(c, rad, cp.global_position - me, 5, AMBER, false)
+	for d in Game.company.drones:
+		_map_dot(c, rad, d.global_position - me, 3, Color("8fe0ff"), false)
+	if pl.body.animal == "rat" or Game.flags.get("underground", false):
 		for g in Game.city.grates:
 			_map_dot(c, rad, g - me, 3.5, Color("9fe8d8"), true)
 	for o in Game.hud.markers:

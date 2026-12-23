@@ -7,9 +7,12 @@ signal panic_level_changed(level: int)
 signal incident_happened(kind: String, pos: Vector3)
 signal host_changed(person: Person)
 signal grafts_changed
+signal quarter_changed(q: int)
 
-const PANIC_STEPS := [8.0, 35.0, 65.0]   ## MVP: levels 1 to 3 of the six in the design
-const PANIC_CAP := 90.0
+const PANIC_STEPS := [8.0, 24.0, 42.0, 60.0, 76.0, 92.0]   ## Rumors to Vaccine
+const PANIC_CAP := 100.0
+const VACCINE_TIME := 480.0
+const STRAIN_STEPS := [30.0, 50.0, 70.0]
 const MAX_GRAFTS := 3
 var save_path := "user://save.json"   ## tests point this elsewhere
 const MINUTES_PER_SECOND := 1.0
@@ -21,6 +24,8 @@ var population: Population
 var voice: Voice
 var bargains: Bargains
 var camera: CameraRig
+var company: Company
+var story: Story
 
 var people: Array[Person] = []
 var cars: Array[Car] = []
@@ -36,6 +41,12 @@ var grafts: Array[String] = []
 var relations := {}         ## host id -> {trust, met, grafted, dead, clean}
 var bargain_state := {}     ## bargain id -> offered/accepted/declined/done/broken
 var lies := 0
+var trace := 0.0             ## how close Meridian is, 0 to 100
+var strains: Array[String] = []
+var story_steps := {}        ## mission id -> step index, or -1 when finished
+var vaccine_t := -1.0        ## seconds until the vaccine, once Panic reaches 6
+var quarter := 0
+var stats := {"hosts": 0, "burned": 0, "killed": 0, "kept": 0, "broken": 0, "clean": 0}
 var flags := {}             ## vouched, heal_unlocked, night_shift_done...
 var heal_used_day := -1
 var running := false
@@ -44,6 +55,7 @@ var save_enabled := true
 
 
 func _enter_tree() -> void:
+	Settings.read()
 	_setup_input()
 
 
@@ -59,6 +71,13 @@ func reset() -> void:
 	bargain_state.clear()
 	flags.clear()
 	lies = 0
+	trace = 0.0
+	strains.clear()
+	story_steps.clear()
+	vaccine_t = -1.0
+	quarter = 0
+	for k in stats:
+		stats[k] = 0
 	heal_used_day = -1
 	quiet_time = 0.0
 	running = false
@@ -77,6 +96,45 @@ func _process(delta: float) -> void:
 	quiet_time += delta
 	if quiet_time > 12.0 and panic > 0.0:
 		set_panic(panic - delta * (0.22 if has_graft("feed") else 0.1))
+	if player and is_instance_valid(player.body):
+		var q := city.quarter_at(player.focus_position())
+		if q != quarter:
+			quarter = q
+			quarter_changed.emit(q)
+	_tick_vaccine(delta)
+
+
+## Panic 6 starts a clock. The vaccine is a sale, not a rescue: afterwards the
+## city calms down, but every new host fights you off faster.
+func _tick_vaccine(delta: float) -> void:
+	if flags.get("vaccinated", false) or flags.get("vaccine_ruined", false):
+		return
+	if vaccine_t < 0.0:
+		if panic_level >= 6:
+			vaccine_t = VACCINE_TIME
+		return
+	vaccine_t -= delta
+	if vaccine_t <= 0.0:
+		vaccine_t = -1.0
+		flags.vaccinated = true
+		set_panic(20.0)
+		hud.toast("The vaccine is on sale", "Four hundred a dose. New hosts will not last you as long.", Color("9fe8d8"))
+		Sfx.play("bad", -6.0)
+
+
+func add_trace(v: float) -> void:
+	if v > 0.0 and has_graft("contacts"):
+		v *= 0.67
+	trace = clampf(trace + v, 0.0, 100.0)
+
+
+func has_strain(id: String) -> bool:
+	return id in strains
+
+
+## A strain is waiting to be chosen: one per Power threshold ever reached.
+func strain_ready() -> bool:
+	return strains.size() < STRAIN_STEPS.size() and power >= STRAIN_STEPS[strains.size()]
 
 
 func hour() -> float:
@@ -120,17 +178,23 @@ func set_panic(v: float) -> void:
 func incident(kind: String, pos: Vector3, base: float, culprit: Person = null) -> int:
 	var witnesses := 0
 	for p in people:
-		if p == culprit or p.possessed or not p.is_awake() or p.is_rat:
+		if p == culprit or p.possessed or not p.is_awake() or p.is_animal:
 			continue
 		if p.global_position.distance_to(pos) < 16.0 and city.clear_line(p.global_position, pos):
 			witnesses += 1
 			p.witness(kind, pos, culprit)
-	var amount := base * (0.25 + 0.25 * minf(witnesses, 5))
+	var amount := base * (0.25 + 0.25 * minf(witnesses, 5)) * float(City.QUARTERS[city.quarter_at(pos)].reach)
 	if has_graft("bedside"):
 		amount *= 0.75
 	if witnesses > 0 or kind == "body":
 		quiet_time = 0.0
 		set_panic(panic + amount)
+	if kind == "body":
+		add_trace(8.0)
+		stats.burned += 1
+	elif kind == "kill":
+		stats.killed += 1
+		add_trace(3.0)
 	incident_happened.emit(kind, pos)
 	return witnesses
 
@@ -146,16 +210,27 @@ func graft_access(tag: String) -> bool:
 		"staff": return has_graft("night_codes") or has_graft("clinical_eye")
 		"lab": return has_graft("clinical_eye")
 		"police": return has_graft("marksman")
+		"medical": return has_graft("steady_hands") or has_graft("bedside")
+		"zavod": return has_graft("strong_back") or flags.get("works_open", false)
+		"cold": return has_graft("cold_blood")
+		"gov": return has_graft("right_papers") or has_graft("entitlement")
+		"exec": return has_graft("entitlement")
 	return false
+
+
+## Three at first; the Hunter at Red Dawn shows you how to carry a fourth.
+func graft_slots() -> int:
+	return MAX_GRAFTS + int(flags.get("scent", false))
 
 
 func add_graft(id: String, trust: float, replace := "") -> void:
 	if replace != "":
 		grafts.erase(replace)
-	if id in grafts or grafts.size() >= MAX_GRAFTS:
+	if id in grafts or grafts.size() >= graft_slots():
 		return
 	grafts.append(id)
 	add_power(15.0)
+	add_trace(10.0)   # every Graft is a thread they can pull
 	add_humanity(-(6.0 + trust * 0.14))
 	grafts_changed.emit()
 
@@ -181,7 +256,7 @@ func save_game() -> void:
 		push_warning("Could not write save: %s" % FileAccess.get_open_error())
 		return
 	f.store_string(JSON.stringify({
-		"version": 1, "humanity": humanity, "power": power, "panic": panic, "clock": clock, "day": day,
+		"version": 2, "trace": trace, "strains": strains, "story": story_steps, "vaccine_t": vaccine_t, "stats": stats, "quarter": quarter, "humanity": humanity, "power": power, "panic": panic, "clock": clock, "day": day,
 		"grafts": grafts, "relations": relations, "bargains": bargain_state, "lies": lies,
 		"flags": flags, "heal_used_day": heal_used_day}))
 
@@ -194,7 +269,7 @@ func load_game() -> bool:
 	if not has_save():
 		return false
 	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if typeof(d) != TYPE_DICTIONARY or int(d.get("version", 0)) != 1:
+	if typeof(d) != TYPE_DICTIONARY or int(d.get("version", 0)) not in [1, 2]:
 		return false
 	humanity = d.humanity
 	power = d.power
@@ -209,6 +284,15 @@ func load_game() -> bool:
 	lies = int(d.lies)
 	flags = d.flags
 	heal_used_day = int(d.heal_used_day)
+	# Version 1 saves (the MVP) have none of these.
+	trace = d.get("trace", 0.0)
+	strains.assign(d.get("strains", []))
+	story_steps = d.get("story", {})
+	for k in story_steps:
+		story_steps[k] = int(story_steps[k])
+	vaccine_t = d.get("vaccine_t", -1.0)
+	stats.merge(d.get("stats", {}), true)
+	quarter = int(d.get("quarter", 0))
 	set_panic(d.panic)
 	return true
 
@@ -232,6 +316,8 @@ func _setup_input() -> void:
 	_action("fire", [], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], [MOUSE_BUTTON_LEFT])
 	_action("aim", [], [], [[JOY_AXIS_TRIGGER_LEFT, 1.0]], [MOUSE_BUTTON_RIGHT])
 	_action("heal", [KEY_H], [JOY_BUTTON_Y])
+	_action("cough", [KEY_C], [JOY_BUTTON_DPAD_UP])
+	_action("track", [KEY_T], [JOY_BUTTON_DPAD_RIGHT])
 	_action("journal", [KEY_TAB, KEY_J], [JOY_BUTTON_BACK])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 

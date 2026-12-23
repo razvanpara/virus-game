@@ -35,7 +35,8 @@ func _on_host(p: Person) -> void:
 	_offer = null
 	if p.id == "" or not p.profile.has("bargain"):
 		return
-	if Game.bargain_state.get(p.profile.bargain, "") == "" and not Game.relation(p.id).grafted:
+	if Game.bargain_state.get(p.profile.bargain, "") == "" and not Game.relation(p.id).grafted \
+			and Game.in_hours(Hosts.BARGAINS[p.profile.bargain].get("hours", [0, 24])):
 		_offer = p
 		_offer_t = 7.0 if p.id != "haddad" else 5.0
 
@@ -75,10 +76,17 @@ func _physics_process(delta: float) -> void:
 func _make_offer(p: Person) -> void:
 	var bid: String = p.profile.bargain
 	var b: Dictionary = Hosts.BARGAINS[bid]
-	var k: int = await Game.hud.choose(p.display_name() + " asks", b.ask, [
+	var opts := [
 		{"title": "Give your word", "text": "You will do it. They will remember that you said so."},
 		{"title": "Refuse", "text": "You have your own problems. They will not make it easy."},
-	])
+		{"title": "Dig through their memories first", "text": "It takes time out of this body. Some people lie."},
+	]
+	var k: int = await Game.hud.choose(p.display_name() + " asks", b.ask, opts)
+	if k == 2:
+		p.vitality = maxf(p.vitality * 0.5, p.vitality - 40.0)
+		k = await Game.hud.choose(p.display_name(), b.get("truth", "You look. There is no trick in it. They mean every word."), opts.slice(0, 2))
+		if k == 1 and b.get("lie", false):
+			Game.add_humanity(6.0)
 	if k == 0:
 		accept(bid, p.id)
 	else:
@@ -87,7 +95,10 @@ func _make_offer(p: Person) -> void:
 
 func accept(bid: String, host: String) -> void:
 	Game.bargain_state[bid] = "accepted"
-	active[bid] = {"host": host, "step": 0, "left": float(Hosts.BARGAINS[bid].limit), "stay": 0.0}
+	var b: Dictionary = Hosts.BARGAINS[bid]
+	# Some promises are for a time of day, not a number of minutes.
+	var left: float = fposmod(b.by - Game.clock, 1440.0) if b.has("by") else float(b.limit)
+	active[bid] = {"host": host, "step": 0, "left": left, "stay": 0.0}
 
 
 func decline(bid: String, p: Person) -> void:
@@ -107,6 +118,12 @@ func _advance(bid: String) -> void:
 	active.erase(bid)
 	Game.bargain_state[bid] = "done"
 	var p := Game.player.body
+	if Hosts.BARGAINS[bid].get("lie", false):
+		_was_lied_to(bid, p)
+		return
+	Game.stats.kept += 1
+	if Hosts.BARGAINS[bid].has("flag"):
+		Game.flags[Hosts.BARGAINS[bid].flag] = true
 	p.trust = minf(100.0, p.trust + 45.0)
 	Game.relation(p.id).trust = p.trust
 	p.vitality = p.vitality_max
@@ -125,6 +142,40 @@ func _advance(bid: String) -> void:
 		Game.save_game()
 
 
+## You did exactly what he asked. That was the mistake.
+func _was_lied_to(bid: String, p: Person) -> void:
+	Game.bargain_state[bid] = "regretted"
+	Game.add_humanity(-14.0)
+	Game.add_power(6.0)
+	Game.voice.say(p, Hosts.BARGAINS[bid].thanks)
+	Sfx.play("scream", -6.0, 1.2)
+	Game.incident("shout", p.global_position, 5.0, p)
+	Game.hud.toast("He lied to you", Hosts.BARGAINS[bid].reward, Color("e4543a"))
+	Game.save_game()
+
+
+## Dormant for `hours`: promises lapse. A host who trusts you covers for you once.
+func sleep_through(hours: float) -> Array[String]:
+	var news: Array[String] = []
+	for bid in active.keys():
+		var a: Dictionary = active[bid]
+		var who: String = Hosts.NAMED[a.host].name
+		a.left -= hours * 60.0
+		if a.left > 0.0:
+			continue
+		if not a.has("covered") and Game.relation(a.host).trust >= 50.0:
+			a.covered = true
+			a.left = 180.0
+			news.append("%s waited for you. Will not wait again." % who)
+			continue
+		active.erase(bid)
+		Game.bargain_state[bid] = "broken"
+		Game.relation(a.host).trust = 0.0
+		Game.add_humanity(-4.0)
+		news.append("%s stopped waiting. \"%s\"" % [who, Hosts.BARGAINS[bid].broken])
+	return news
+
+
 func break_promise(bid: String) -> void:
 	var a: Dictionary = active[bid]
 	active.erase(bid)
@@ -139,6 +190,7 @@ func break_promise(bid: String) -> void:
 				Game.voice.say(p, Hosts.BARGAINS[bid].broken)
 	r.trust = 0.0
 	Game.lies += 1
+	Game.stats.broken += 1
 	Game.add_power(18.0)
 	Game.add_humanity(-(5.0 + trust * 0.2))
 	Sfx.play("bad", -6.0)

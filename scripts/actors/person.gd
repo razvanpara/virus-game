@@ -10,7 +10,10 @@ const VIEW_HALF_ANGLE := 0.75   ## radians
 
 var id := ""                    ## key into Hosts.NAMED, or "" for strangers
 var profile := {}
-var is_rat := false
+var is_animal := false
+var animal := ""                ## rat, cat, dog or pigeon
+var is_soldier := false
+var is_burner := false          ## pre-infected by the Company: a cage
 var possessed := false
 var state := State.ROUTINE
 var act := "walk"               ## walk, phone, idle, work, sleep
@@ -37,6 +40,7 @@ var _repath := 0.0
 var _state_t := 0.0
 var _act_t := 0.0
 var _routine_i := -1
+var _q := 0                     ## quarter whose pavement we walk
 var _node := Vector2i(-1, -1)
 var _prev_node := Vector2i(-1, -1)
 var _threat_pos := Vector3.ZERO
@@ -64,7 +68,10 @@ static var _cone_mesh: ArrayMesh
 func setup(profile_: Dictionary, id_ := "") -> void:
 	profile = profile_
 	id = id_
-	is_rat = profile.get("rat", false)
+	animal = profile.get("animal", "")
+	is_animal = animal != ""
+	is_soldier = profile.get("soldier", false)
+	is_burner = profile.get("burner", false)
 	is_cop = profile.get("cop", false) or id == "dragan"
 	is_hunter = profile.get("hunter", false)
 	trust = profile.get("trust", 10.0)
@@ -78,11 +85,11 @@ func setup(profile_: Dictionary, id_ := "") -> void:
 	vitality = vitality_max
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 2
-	collision_mask = 1 if is_rat else 1 | 8   # rats slip under doors
+	collision_mask = {"rat": 1, "pigeon": 0}.get(animal, 1 | 8)   # rats slip under doors, pigeons fly over
 	_shape = CollisionShape3D.new()
 	var cap := CylinderShape3D.new()
-	cap.radius = 0.16 if is_rat else 0.32
-	cap.height = 0.3 if is_rat else 1.7
+	cap.radius = {"rat": 0.16, "pigeon": 0.16, "cat": 0.2, "dog": 0.3}.get(animal, 0.32)
+	cap.height = 0.3 if is_animal else 1.7
 	_shape.shape = cap
 	_shape.position.y = cap.height / 2 + 0.1
 	add_child(_shape)
@@ -90,7 +97,7 @@ func setup(profile_: Dictionary, id_ := "") -> void:
 	add_child(figure)
 	figure.build(profile)
 	figure.bed = profile.get("bed", false)
-	if not is_rat and not is_hunter:
+	if not is_animal and not is_hunter:
 		_build_cone()
 
 
@@ -104,8 +111,16 @@ func _exit_tree() -> void:
 
 func refresh_vitality_max() -> void:
 	vitality_max = float(profile.get("vit", 200.0)) * (1.0 + Game.power * 0.004)
+	if is_animal:
+		return
 	if Game.has_graft("steady_hands"):
 		vitality_max *= 1.25
+	if Game.has_strain("long_fever"):
+		vitality_max *= 1.2
+	if Game.flags.get("stabiliser", false):
+		vitality_max *= 1.12
+	if Game.flags.get("vaccinated", false):
+		vitality_max *= 0.7
 
 
 ## --------------------------------------------------------------- queries
@@ -127,14 +142,14 @@ func is_distracted() -> bool:
 
 
 func can_infect() -> bool:
-	return not possessed and state != State.DEAD and not is_rat and not is_hunter and in_car == null
+	return not possessed and state != State.DEAD and not is_animal and not is_hunter and in_car == null and not profile.get("sealed", false)
 
 
 func can_open(tags: Array) -> bool:
 	if tags.is_empty():
 		return true
-	if is_rat:
-		return false
+	if is_animal:
+		return animal == "rat"
 	for t in tags:
 		if t in profile.get("access", []) or (possessed and Game.graft_access(t)):
 			return true
@@ -162,7 +177,9 @@ func awareness_rate(by: Person) -> float:
 		return 4.0
 	var rate: float
 	if not is_awake():
-		rate = 0.2 if not by.is_rat else 0.14
+		rate = 0.2 if not by.is_animal else 0.14
+	elif by.animal in ["dog", "cat"]:
+		rate = 0.3   # people stroke a stray without looking twice
 	elif is_distracted():
 		rate = 0.34 if not in_view(by.global_position, 5.0, 1.1) else 0.52
 	elif in_view(by.global_position, 5.0, 1.1):
@@ -172,7 +189,7 @@ func awareness_rate(by: Person) -> float:
 	if is_awake():
 		var crowd := 0
 		for p in Game.people:
-			if p != self and p != by and not p.is_rat and p.global_position.distance_squared_to(global_position) < 36.0:
+			if p != self and p != by and not p.is_animal and p.global_position.distance_squared_to(global_position) < 36.0:
 				crowd += 1
 		if crowd >= 3:
 			rate *= 0.8
@@ -180,12 +197,14 @@ func awareness_rate(by: Person) -> float:
 			rate *= 1.5
 		if by.profile.get("drunk", false) or by.id == "nurse":
 			rate *= 0.7
-		if by.is_rat:
+		if by.animal in ["rat", "pigeon"]:
 			rate *= 1.6
 	if Game.panic_level >= 2:
 		rate *= 1.25
 	if Game.has_graft("overlooked"):
 		rate *= 0.67
+	if Game.has_strain("quiet_fever"):
+		rate *= 0.8
 	return rate
 
 
@@ -234,9 +253,15 @@ func start_chase(target: Person, kind := "") -> void:
 	_sees_target = true
 	_arrest = 0.0
 	if is_cop:
-		target.wanted = maxf(target.wanted, 9.0 if Game.flags.get("vouched", false) else 18.0)
+		target.wanted = maxf(target.wanted, _memory() * 1.3)
 	if kind in ["shot", "kill"]:
 		target.armed_threat = 14.0
+
+
+## Seconds this officer keeps looking once you are out of sight.
+func _memory() -> float:
+	var m := 7.0 if Game.flags.get("vouched", false) else 14.0
+	return m * (0.6 if Game.has_graft("ordinary") else 1.0)
 
 
 func lure(pos: Vector3, done := Callable()) -> void:
@@ -260,6 +285,8 @@ func hurt(amount: float, culprit: Person = null) -> void:
 	if possessed:
 		if Game.has_graft("numb"):
 			amount *= 0.55
+		if Game.has_graft("sea_legs"):
+			amount *= 0.75
 		Game.player.on_hurt(amount)
 	health -= amount
 	if health <= 0.0:
@@ -277,7 +304,7 @@ func die(culprit: Person = null) -> void:
 	set_state(State.DEAD)
 	velocity = Vector3.ZERO
 	_shape.set_deferred("disabled", true)
-	if is_rat:
+	if is_animal:
 		return
 	if id != "":
 		Game.relation(id).dead = true
@@ -341,7 +368,7 @@ func set_possessed(on: bool) -> void:
 		figure.bed = false
 		profile.erase("bed")
 		var free_spot := Game.city.snap(global_position)   # off the bed or chair
-		if not is_rat and free_spot.distance_to(global_position) > 0.25:
+		if not is_animal and free_spot.distance_to(global_position) > 0.25:
 			global_position = free_spot
 		if _cone:
 			_cone.visible = false
@@ -361,7 +388,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if in_car:
 		return
-	if not is_rat and state != State.DEAD:
+	if not is_animal and state != State.DEAD:
 		vitality = minf(vitality_max, vitality + delta * 0.6)
 	_move_speed = 0.0
 	var near := Game.player != null and global_position.distance_squared_to(Game.player.focus_position()) < 70.0 * 70.0
@@ -482,7 +509,7 @@ func _tick_wander(delta: float) -> void:
 	_apply_pose("walk")
 	if _node.x < 0:
 		_node = _nearest_node()
-	if _go(Game.city.walk_node(_node.x, _node.y), profile.speed * 0.42, delta, _prev_node.x >= 0):
+	if _go(Game.city.walk_node(_node.x, _node.y, _q), profile.speed * 0.42, delta, _prev_node.x >= 0):
 		var options: Array[Vector2i] = []
 		for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var n: Vector2i = _node + o
@@ -498,9 +525,10 @@ func _tick_wander(delta: float) -> void:
 func _nearest_node() -> Vector2i:
 	var best := Vector2i.ZERO
 	var bd := INF
+	_q = Game.city.quarter_at(global_position)
 	for i in 6:
 		for j in 6:
-			var d := Game.city.walk_node(i, j).distance_squared_to(global_position)
+			var d := Game.city.walk_node(i, j, _q).distance_squared_to(global_position)
 			if d < bd:
 				bd = d
 				best = Vector2i(i, j)
@@ -593,9 +621,9 @@ func _tick_chase(delta: float) -> void:
 		_sees_target = dist < 24.0 and Game.city.clear_line(global_position, tpos)
 		if _sees_target:
 			_last_seen = tpos
-			t.wanted = maxf(t.wanted, 7.0 if Game.flags.get("vouched", false) else 14.0)
+			t.wanted = maxf(t.wanted, _memory())
 	var car := t.in_car
-	if _sees_target and t.armed_threat > 0.0 and dist > 3.0 and dist < 16.0:
+	if _sees_target and (t.armed_threat > 0.0 or is_soldier) and dist > 3.0 and dist < 16.0:
 		velocity = Vector3.ZERO
 		figure.pose = Figure.Pose.AIM
 		turn_to(tpos - global_position, delta, 12)
@@ -604,14 +632,14 @@ func _tick_chase(delta: float) -> void:
 			Game.player.spawn_tracer(global_position, tpos)
 			Sfx.play_at("shot", global_position, -6.0)
 			if randf() < clampf(1.0 - dist / 22.0, 0.25, 0.8) * (0.5 if car else 1.0):
-				t.hurt(16.0)
+				t.hurt(9.0 if is_soldier else 16.0)
 		return
 	figure.pose = Figure.Pose.STAND
 	if dist < (3.2 if car else 1.35) and (car == null or car.speed_abs() < 2.5):
 		velocity = Vector3.ZERO
 		turn_to(tpos - global_position, delta, 12)
 		_arrest += delta
-		if _arrest > (1.4 if car else 0.8):
+		if _arrest > (1.4 if car else 0.8) * (2.0 if Game.has_graft("entitlement") else 1.0):
 			_arrest = 0.0
 			Game.player.arrested(self)
 			_end_chase()
@@ -640,6 +668,9 @@ func _tick_hunt(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	var tpos := Game.player.focus_position()
+	if Game.city.in_basement(tpos) != Game.city.in_basement(global_position):
+		velocity = Vector3.ZERO   # you took the stairs or the lift; it did not
+		return
 	var dist := global_position.distance_to(tpos)
 	var car := Game.player.body.in_car
 	# Always beats a walk, never beats a sprint, whoever you are riding.

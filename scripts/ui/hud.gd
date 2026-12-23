@@ -11,8 +11,9 @@ const DIM := Color("9aa4a8")
 const GREEN := Color("6fe39a")
 const AMBER := Color("ffb14d")
 const RED := Color("ff5a3c")
-const PANIC_NAMES := ["Quiet", "Rumors", "Caution", "Alert"]
-const PANIC_TEXT := ["", "People stare. Someone always has a phone out.", "Masks and thermometers. Touching strangers is harder now.", "Checkpoints on the Hill. The hospital wants medical staff or police only."]
+const PANIC_NAMES := ["Quiet", "Rumors", "Caution", "Alert", "Quarantine", "Military", "Vaccine"]
+const PANIC_TEXT := ["", "People stare. Someone always has a phone out.", "Masks and thermometers. Touching strangers is harder now.", "Checkpoints in every quarter. The hospital wants medical staff or police only.",
+	"The bridges are sealed. Officials cross. So do rats, ferries and sewers.", "Soldiers and thermal drones. They shoot at a body they are chasing, and a fever is enough to start.", "A countdown has begun. When it ends, they start selling."]
 
 var main: Node
 var overlay: Overlay
@@ -29,6 +30,7 @@ var _panic_l: Label
 var _panic_bar: Control
 var _clock: Label
 var _wanted: Label
+var _trace: Label
 var _host_name: Label
 var _host_sub: Label
 var _host_state: Label
@@ -59,6 +61,7 @@ var _blip_i := 0
 var _blip_t := 0.0
 var _blip_pitch := 1.0
 var _busy := false
+var _scroll: ScrollContainer
 
 
 func _ready() -> void:
@@ -87,6 +90,7 @@ func _ready() -> void:
 	_root.theme = th
 	add_child(_root)
 	_build_hud()
+	_apply_text_size()
 	_flash = _rect(Color(0, 0, 0, 0))
 	_fade = _rect(Color(0, 0, 0, 0))
 	Game.panic_level_changed.connect(_on_panic)
@@ -115,8 +119,8 @@ func _input(event: InputEvent) -> void:
 
 
 func glyph(action: String) -> String:
-	var pad := {"touch": "X", "bite": "B", "interact": "A", "heal": "Y", "sprint": "LB", "fire": "RT", "handbrake": "RB", "journal": "Back"}
-	var key := {"touch": "Q", "bite": "F", "interact": "E", "heal": "H", "sprint": "Shift", "fire": "Mouse", "handbrake": "Space", "journal": "Tab"}
+	var pad := {"touch": "X", "bite": "B", "interact": "A", "heal": "Y", "sprint": "LB", "fire": "RT", "handbrake": "RB", "journal": "Back", "cough": "Up", "track": "Right"}
+	var key := {"touch": "Q", "bite": "F", "interact": "E", "heal": "H", "sprint": "Shift", "fire": "Mouse", "handbrake": "Space", "journal": "Tab", "cough": "C", "track": "T"}
 	return "[%s]" % (pad if _pad else key)[action]
 
 
@@ -201,8 +205,9 @@ func _build_hud() -> void:
 	_panic_bar.custom_minimum_size = Vector2(240, 12)
 	_panic_bar.draw.connect(_draw_panic)
 	tr.add_child(_panic_bar)
+	_trace = _label(tr, 16, DIM)
 	_wanted = _label(tr, 18, RED)
-	for l in [_clock, _panic_l, _wanted]:
+	for l in [_clock, _panic_l, _trace, _wanted]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	var bl := _column(Control.PRESET_BOTTOM_LEFT, Vector2.ZERO, 300)
@@ -265,14 +270,18 @@ func _build_hud() -> void:
 
 
 func _draw_panic() -> void:
-	# Three segments, one per level in this build; the current one fills.
-	var w := (240.0 - 8.0) / 3.0
-	var edges := [0.0, Game.PANIC_STEPS[1], Game.PANIC_STEPS[2], Game.PANIC_CAP]
-	for i in 3:
+	# One segment per level; the current one fills.
+	var n := Game.PANIC_STEPS.size()
+	var w := (240.0 - 4.0 * (n - 1)) / n
+	for i in n:
+		var lo: float = Game.PANIC_STEPS[i]
+		var hi: float = Game.PANIC_STEPS[i + 1] if i + 1 < n else Game.PANIC_CAP
 		var r := Rect2(i * (w + 4), 2, w, 8)
 		_panic_bar.draw_rect(r, Color(0.03, 0.04, 0.05, 0.8))
-		var k := clampf((Game.panic - edges[i]) / (edges[i + 1] - edges[i]), 0, 1)
-		_panic_bar.draw_rect(Rect2(r.position, Vector2(w * k, 8)), [Color("e8c98a"), AMBER, RED][i])
+		var k := clampf((Game.panic - lo) / (hi - lo), 0, 1)
+		if Game.panic_level > i:
+			k = maxf(k, 0.12)
+		_panic_bar.draw_rect(Rect2(r.position, Vector2(w * k, 8)), Color("e8c98a").lerp(RED, float(i) / (n - 1)))
 
 
 ## --------------------------------------------------------------- lifecycle
@@ -348,6 +357,8 @@ func _on_panic(level: int) -> void:
 	if not Game.running:
 		return
 	Sfx.play("panic", -10.0)
+	if not Game.flags.get("night_shift_done", false) and level == 0:
+		return
 	toast("Panic: " + PANIC_NAMES[level], PANIC_TEXT[level] if level > 0 else "The city finds something else to talk about.", AMBER if level < 3 else RED)
 	_radio_next = 3.0
 
@@ -355,6 +366,8 @@ func _on_panic(level: int) -> void:
 ## ------------------------------------------------------------------- update
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_scroll):   # the journal scrolls with the movement keys or stick
+		_scroll.scroll_vertical += int((Input.get_axis("move_up", "move_down") + Input.get_axis("aim_up", "aim_down")) * delta * 700.0)
 	_blip_t -= delta
 	if _blip_i > 0 and _blip_t <= 0.0:
 		_blip_i -= 1
@@ -373,10 +386,20 @@ func _process(delta: float) -> void:
 	_update_objective()
 	_update_host(pl, b)
 	_update_prompt(pl, b)
-	_clock.text = "%02d:%02d" % [int(Game.hour()), int(Game.clock) % 60]
+	_clock.text = "%s   %02d:%02d" % [City.QUARTERS[Game.quarter].name, int(Game.hour()), int(Game.clock) % 60]
 	_panic_l.text = "Panic: " + PANIC_NAMES[Game.panic_level]
 	_panic_bar.queue_redraw()
-	_wanted.text = "They know this body. Lose them, or change it." if b.wanted > 0.0 else ""
+	var alarm := []
+	if b.wanted > 0.0:
+		alarm.append("They know this body. Lose them, or change it.")
+	if pl.caged > 0.0:
+		alarm.append("Caged: %d" % ceili(pl.caged))
+	if Game.vaccine_t > 0.0:
+		alarm.append("Vaccine in %d:%02d" % [int(Game.vaccine_t) / 60, int(Game.vaccine_t) % 60])
+	_wanted.text = "\n".join(alarm)
+	_trace.visible = _meters_on
+	_trace.text = "Meridian: " + Company.LABELS[Game.company.level()]
+	_trace.modulate = Color.WHITE.lerp(Color(1.4, 0.6, 0.5), Game.trace / 100.0)
 	_eject.visible = pl.mode == Player.Mode.EJECT
 	if _eject.visible:
 		var why: String = {"arrest": "They have your host.", "injury": "Your host is dead.", "burnout": "Your host burned out."}.get(pl.eject_reason, "")
@@ -400,7 +423,7 @@ func _update_fx(pl: Player, b: Person) -> void:
 	var f := pl.fever()
 	# The protagonist's green creeps in as Power rises and Humanity falls.
 	var creep := clampf((Game.power - Game.humanity + 55.0) / 130.0, 0.0, 0.75) if _meters_on else 0.0
-	if b.is_rat:
+	if b.is_animal:
 		_set_fx(0.75, 0.55, 0.15 + f * 0.5, Color(0.25, 0.55, 0.3).lerp(Color(0.7, 0.1, 0.05), f), f * 0.5)
 	elif pl.mode == Player.Mode.EJECT:
 		_set_fx(0.9, 0.7, 0.8, Color(0.15, 0.75, 0.3), 0.6)
@@ -411,6 +434,10 @@ func _update_fx(pl: Player, b: Person) -> void:
 func _update_objective() -> void:
 	markers.clear()
 	var o: Dictionary = main.night_shift.objective()
+	if o.is_empty():
+		o = Game.story.objective()
+		if not o.is_empty() and Game.story.open_missions().size() > 1:
+			o.sub += ("  " if o.sub != "" else "") + "%s other mission" % glyph("track")
 	_obj.visible = not o.is_empty()
 	_obj_sub.visible = not o.is_empty() and o.sub != ""
 	if not o.is_empty():
@@ -420,12 +447,13 @@ func _update_objective() -> void:
 	var lines := []
 	for t in Game.bargains.trackers():
 		lines.append("%s   %d:%02d" % [t.text, int(t.left) / 60, int(t.left) % 60])
-		markers.append({"pos": t.pos, "color": AMBER})
+		markers.append({"pos": Story.route(t.pos), "color": AMBER})
 	_bargain.text = "\n".join(lines)
 	_bargain.visible = not lines.is_empty()
 	if Game.flags.get("night_shift_done", false) and lines.is_empty():
 		for p in leads():
-			markers.append({"pos": p.global_position, "color": Color("d9c48f")})
+			if Game.city.quarter_at(p.global_position) == Game.quarter:
+				markers.append({"pos": p.global_position, "color": Color("d9c48f")})
 
 
 ## Hosts with a Bargain nobody has heard yet.
@@ -441,7 +469,7 @@ func leads() -> Array[Person]:
 func _update_host(pl: Player, b: Person) -> void:
 	_host_name.text = b.display_name()
 	_health.value = b.health
-	_health.visible = not b.is_rat
+	_health.visible = not b.is_animal
 	var f := b.vitality / b.vitality_max
 	# The clock is visible in the tutorial, then hidden unless you grafted the skill.
 	var exact: bool = not Game.flags.get("night_shift_done", false) or Game.has_graft("clinical_eye")
@@ -450,8 +478,8 @@ func _update_host(pl: Player, b: Person) -> void:
 	_timer.value = f * 100.0
 	_timer_l.text = "TIME IN THIS BODY   %d:%02d" % [int(b.vitality) / 60, int(b.vitality) % 60]
 	_timer.modulate = Color.WHITE if f > 0.2 else Color(2.0, 0.5, 0.4)
-	if b.is_rat:
-		_host_sub.text = "Bites. Fits through gaps and under doors."
+	if b.is_animal:
+		_host_sub.text = b.profile.get("text", "")
 	else:
 		_host_sub.text = "%s  ·  %s" % [b.profile.job, {"terrified": "terrified of you", "bargaining": "bargaining with you", "cooperative": "trusts you"}[Hosts.tone(b.trust)]]
 	var st := ""
@@ -463,8 +491,10 @@ func _update_host(pl: Player, b: Person) -> void:
 		st = "Fighting you."
 	elif b.wary:
 		st = ""
-	if Game.flags.get("heal_unlocked", false) and Game.heal_used_day != Game.day and not b.is_rat:
+	if Game.flags.get("heal_unlocked", false) and Game.heal_used_day != Game.day and not b.is_animal:
 		st += ("  " if st != "" else "") + "%s heal, once a day" % glyph("heal")
+	if Game.has_strain("cough") and pl.cough_cd <= 0.0 and not b.is_animal:
+		st += ("  " if st != "" else "") + "%s cough" % glyph("cough")
 	_host_state.text = st
 	_host_state.visible = st != ""
 	_hum.value = Game.humanity
@@ -496,7 +526,7 @@ func _update_prompt(pl: Player, b: Person) -> void:
 			parts.append("%s fire" % glyph("fire"))
 		if parts.is_empty():
 			for d in Game.city.doors:
-				if not b.is_rat and not d.is_open() and d.global_position.distance_to(b.global_position) < 2.4 and not b.can_open(d.effective_tags()):
+				if not b.is_animal and not d.is_open() and d.global_position.distance_to(b.global_position) < 2.4 and not b.can_open(d.effective_tags()):
 					parts.append(d.label)
 	_prompt.text = "      ".join(parts)
 
@@ -631,7 +661,8 @@ func _open_pause() -> void:
 	_label(v, 30, GREEN, 0).text = "Paused"
 	_button(v, "Resume", "", _close_modal).grab_focus()
 	_button(v, "Controls", "", _open_controls)
-	_button(v, "Back to title", "Progress is saved after Night Shift and after each Bargain.", func(): main.restart())
+	_button(v, "Settings", "", _open_settings)
+	_button(v, "Back to title", "Progress is saved after every mission step and every Bargain.", func(): main.restart())
 	_button(v, "Quit", "", func(): get_tree().quit())
 
 
@@ -647,7 +678,7 @@ func _open_controls() -> void:
 	for r in [["", "Gamepad", "Keyboard"], ["Move / steer", "Left stick", "WASD"], ["Face / aim", "Right stick or LT", "Hold right mouse"],
 			["Touch (quiet, hold 2 s)", "X", "Q"], ["Bite (loud)", "B", "F"], ["Interact, enter or leave car", "A", "E"],
 			["Sprint (burns the host)", "LB", "Shift"], ["Handbrake", "RB", "Space"], ["Fire, if the host is armed", "RT", "Left mouse"],
-			["Heal, once unlocked", "Y", "H"], ["Journal", "Back", "Tab"], ["Pause", "Start", "Esc"]]:
+			["Heal, once unlocked", "Y", "H"], ["Cough, once unlocked", "D-pad up", "C"], ["Switch mission", "D-pad right", "T"], ["Journal", "Back", "Tab"], ["Pause", "Start", "Esc"]]:
 		for i in 3:
 			_label(g, 18, DIM if i == 0 or r[0] == "" else PAPER, 0).text = r[i]
 	_button(v, "Back", "", func():
@@ -656,6 +687,56 @@ func _open_controls() -> void:
 			_open_pause()
 		else:
 			show_title()).grab_focus()
+
+
+func _open_settings() -> void:
+	if _modal:
+		_modal.queue_free()
+	var v := _panel(520)
+	_label(v, 30, GREEN, 0).text = "Settings"
+	for s in [["Sound", "master"], ["Music", "music"], ["Screen shake", "shake"]]:
+		_label(v, 18, DIM, 0).text = s[0]
+		var sl := HSlider.new()
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.custom_minimum_size.y = 26
+		match s[1]:
+			"master": sl.value = Settings.master
+			"music": sl.value = Settings.music
+			"shake": sl.value = Settings.shake
+		sl.value_changed.connect(func(x: float):
+			match s[1]:
+				"master": Settings.master = x
+				"music": Settings.music = x
+				"shake": Settings.shake = x
+			Settings.apply())
+		v.add_child(sl)
+	for s in [["Fullscreen", "fullscreen"], ["Larger subtitles", "big_text"]]:
+		var c := CheckButton.new()
+		c.text = s[0]
+		c.button_pressed = Settings.fullscreen if s[1] == "fullscreen" else Settings.big_text
+		c.toggled.connect(func(on: bool):
+			if s[1] == "fullscreen":
+				Settings.fullscreen = on
+			else:
+				Settings.big_text = on
+			Settings.apply()
+			_apply_text_size())
+		v.add_child(c)
+	_button(v, "Back", "", func():
+		Settings.write()
+		if Game.running:
+			_modal.queue_free()
+			_open_pause()
+		else:
+			show_title()).grab_focus()
+
+
+func _apply_text_size() -> void:
+	var k := 1.35 if Settings.big_text else 1.0
+	_sub_text.add_theme_font_size_override("font_size", int(23 * k))
+	_sub_who.add_theme_font_size_override("font_size", int(16 * k))
+	_obj.add_theme_font_size_override("font_size", int(25 * (1.0 + (k - 1.0) * 0.5)))
 
 
 func _open_journal() -> void:
@@ -670,7 +751,20 @@ func _open_journal() -> void:
 			t += "[color=#4a5358]" + "█".repeat(clampi(m.text.length() / 2, 8, 34)) + "[/color]\n"
 	if Game.bargain_state.get("grave", "") == "done":
 		t += "A small kitchen. A kettle. Selin singing the wrong words on purpose.\n"
-	t += "\n[color=#9be36f]Grafts[/color]  (%d of %d)\n" % [Game.grafts.size(), Game.MAX_GRAFTS]
+	if Game.flags.get("song", false):
+		t += "How the song ends.\n"
+	if not Game.story_steps.is_empty():
+		t += "\n[color=#9fe8d8]Missions[/color]\n"
+		for id in Missions.ORDER:
+			if Game.story_steps.has(id):
+				var m: Dictionary = Missions.LIST[id]
+				t += "%s: %s\n" % [m.title, m.done if Game.story.is_done(id) else m.lead]
+	if not Game.strains.is_empty():
+		t += "\n[color=#9be36f]Strains[/color]\n"
+		for id in Game.strains:
+			var info := Player.strain_info(id)
+			t += "%s: %s\n" % [info[1], info[2]]
+	t += "\n[color=#9be36f]Grafts[/color]  (%d of %d)\n" % [Game.grafts.size(), Game.graft_slots()]
 	for g in Game.grafts:
 		var gg := Hosts.graft_by_id(g)
 		t += "%s: %s [color=#c9705a]%s[/color]\n" % [gg.name, gg.keep, gg.cost]
@@ -682,15 +776,21 @@ func _open_journal() -> void:
 		var st: String = Game.bargain_state.get(bid, "")
 		if st != "":
 			any = true
-			t += "%s: %s\n" % [Hosts.BARGAINS[bid].title, {"accepted": "you gave your word", "declined": "you refused", "done": "kept", "broken": "broken"}[st]]
+			t += "%s: %s\n" % [Hosts.BARGAINS[bid].title, {"accepted": "you gave your word", "declined": "you refused", "done": "kept", "broken": "broken", "regretted": "kept, and you should not have"}[st]]
 	if not any:
 		t += "[color=#9aa4a8]Nobody has asked you for anything.[/color]\n"
 	if Game.flags.get("night_shift_done", false):
-		var hints := {"haddad": "A surgeon keeps checking the time at the tram stop by the hospital.", "dragan": "An inspector at the police station still orders two coffees.",
-			"ivanov": "An old man sleeps on a bench in the square, facing the cemetery.", "tomasz": "Tomasz still needs his insulin."}
 		for p in leads():
-			t += "[color=#d9c48f]%s[/color]\n" % hints.get(p.id, "")
-	_rich(v, t.strip_edges())
+			t += "[color=#d9c48f]%s: %s[/color]\n" % [City.QUARTERS[Game.city.quarter_at(p.global_position)].name, p.profile.get("hint", "")]
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(700, 470)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.focus_mode = Control.FOCUS_ALL
+	v.add_child(sc)
+	var r := _rich(sc, t.strip_edges())
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.mouse_filter = Control.MOUSE_FILTER_PASS
+	_scroll = sc
 	_button(v, "Close", "", _close_modal).grab_focus()
 
 
@@ -724,6 +824,7 @@ func show_title() -> void:
 	var n := _button(v, "Night Shift", "New game", func(): _begin(main.new_game))
 	(first if first else n).grab_focus()
 	_button(v, "Controls", "", _open_controls)
+	_button(v, "Settings", "", _open_settings)
 	_button(v, "Quit", "", func(): get_tree().quit())
 
 

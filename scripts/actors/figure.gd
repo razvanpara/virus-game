@@ -5,7 +5,7 @@ extends Node3D
 enum Pose { STAND, SIT, LIE, PHONE, AIM, WORK, SWAY, GRABBED }
 
 var pose := Pose.STAND
-var is_rat := false
+var is_animal := false
 var bed := false            ## lying on a bed rather than the floor
 var crude := false          ## Hunters move wrong
 var _legs: Array[Node3D] = []
@@ -23,10 +23,14 @@ static var _torso_mesh: CylinderMesh
 
 
 func build(look: Dictionary) -> void:
-	if look.get("rat", false):
-		_build_rat()
+	if look.has("animal"):
+		is_animal = true
+		match look.animal:
+			"rat": _build_rat()
+			"pigeon": _build_pigeon()
+			_: _build_beast(look.animal == "dog")
 		return
-	crude = look.get("hunter", false)
+	crude = look.get("hunter", false) or look.get("crude", false)
 	if _sphere == null:
 		_sphere = SphereMesh.new()
 		_sphere.radius = 0.17
@@ -83,8 +87,58 @@ func build(look: Dictionary) -> void:
 			Mats.add_box(_head, Vector3(s, 0.03, -0.16), Vector3(0.05, 0.04, 0.04), Mats.glow(Color("ff3a2a"), 4.0))
 
 
+## Dog or cat: the same boxes at different sizes.
+func _build_beast(dog: bool) -> void:
+	var fur := Mats.solid(Color("7a5a3c") if dog else Color("3a3a40"))
+	var k := 1.0 if dog else 0.62
+	_torso = Node3D.new()
+	add_child(_torso)
+	Mats.add_box(_torso, Vector3(0, 0.5, 0) * k, Vector3(0.3, 0.32, 0.85) * k, fur)
+	_head = Node3D.new()
+	_head.position = Vector3(0, 0.72, -0.5) * k
+	_torso.add_child(_head)
+	Mats.add_box(_head, Vector3.ZERO, Vector3(0.26, 0.26, 0.28) * k, fur)
+	Mats.add_box(_head, Vector3(0, -0.04, -0.2) * k, Vector3(0.14, 0.13, 0.2 if dog else 0.08) * k, fur)
+	for x in [-0.1, 0.1]:
+		Mats.add_box(_head, Vector3(x, 0.17, 0.03) * k, Vector3(0.08, 0.13, 0.05) * k, fur)
+		Mats.add_box(_head, Vector3(x * 0.7, 0.04, -0.145) * k, Vector3(0.04, 0.04, 0.02) * k, Mats.glow(Color("7dff8a"), 2.5))
+	_tail = Node3D.new()
+	_tail.position = Vector3(0, 0.6, 0.42) * k
+	_torso.add_child(_tail)
+	Mats.add_box(_tail, Vector3(0, 0.12, 0.12) * k, Vector3(0.07, 0.3, 0.07) * k, fur)
+	for x in [-0.1, 0.1]:
+		for z in [-0.32, 0.32]:
+			var leg := Node3D.new()
+			leg.position = Vector3(x, 0.38, z) * k
+			add_child(leg)
+			Mats.add_box(leg, Vector3(0, -0.18, 0) * k, Vector3(0.09, 0.38, 0.1) * k, fur)
+			_legs.append(leg)
+
+
+func _build_pigeon() -> void:
+	var grey := Mats.solid(Color("8a94a0"))
+	_torso = Node3D.new()
+	add_child(_torso)
+	Mats.add_box(_torso, Vector3(0, 0.14, 0), Vector3(0.16, 0.15, 0.32), grey)
+	_head = Node3D.new()
+	_head.position = Vector3(0, 0.27, -0.16)
+	_torso.add_child(_head)
+	Mats.add_box(_head, Vector3.ZERO, Vector3(0.1, 0.12, 0.11), Mats.solid(Color("4f6a5c")))
+	Mats.add_box(_head, Vector3(0, -0.01, -0.08), Vector3(0.03, 0.03, 0.06), Mats.solid(Color("c98a3a")))
+	Mats.add_box(_head, Vector3(0, 0.02, -0.04), Vector3(0.12, 0.03, 0.03), Mats.glow(Color("7dff8a"), 2.5))
+	_tail = Node3D.new()
+	_tail.position = Vector3(0, 0.14, 0.16)
+	_torso.add_child(_tail)
+	Mats.add_box(_tail, Vector3(0, 0, 0.08), Vector3(0.14, 0.03, 0.18), grey)
+	for x in [-1.0, 1.0]:
+		var wing := Node3D.new()
+		wing.position = Vector3(x * 0.08, 0.2, 0)
+		_torso.add_child(wing)
+		Mats.add_box(wing, Vector3(x * 0.2, 0, 0.02), Vector3(0.4, 0.03, 0.24), Mats.solid(Color("6d7784")))
+		_arms.append(wing)
+
+
 func _build_rat() -> void:
-	is_rat = true
 	var fur := Mats.solid(Color("8a8580"))
 	var pink := Mats.solid(Color("c98a86"))
 	_torso = Node3D.new()
@@ -145,7 +199,13 @@ func look_toward(yaw: float) -> void:
 
 func animate(speed: float, delta: float) -> void:
 	_t += delta * (2.0 + speed * 2.1)
-	if is_rat:
+	if is_animal and not _arms.is_empty():   # pigeon
+		var flap := sin(_t * 5.0) * (0.9 if pose != Pose.LIE else 0.0)
+		_arms[0].rotation.z = -flap
+		_arms[1].rotation.z = flap
+		rotation.z = lerpf(rotation.z, PI * 0.5 if pose == Pose.LIE else 0.0, 0.2)
+		return
+	if is_animal:
 		var amp := clampf(speed * 0.3, 0.0, 0.9)
 		for i in _legs.size():
 			_legs[i].rotation.x = sin(_t * 3.2 + (PI if i in [1, 2] else 0.0)) * amp

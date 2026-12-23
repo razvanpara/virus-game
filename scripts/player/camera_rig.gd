@@ -23,7 +23,7 @@ func _ready() -> void:
 
 
 func shake(v: float) -> void:
-	_shake = maxf(_shake, v)
+	_shake = maxf(_shake, v * Settings.shake)
 
 
 func snap() -> void:
@@ -51,9 +51,9 @@ func _process(delta: float) -> void:
 		lead = car.velocity * 0.45
 	elif pl.mode == Player.Mode.EJECT:
 		want_dist = 17.0
-	elif pl.body.is_rat:
+	elif pl.body.is_animal:
 		want_pitch = 0.78
-		want_dist = 12.5
+		want_dist = {"pigeon": 27.0, "dog": 16.0, "cat": 14.0}.get(pl.body.animal, 12.5) + pl.altitude * 0.6
 	else:
 		lead = pl.aim_dir * 2.0 if pl.aiming else Vector3.ZERO
 	var target := pl.focus_position() + lead
@@ -70,5 +70,5 @@ func _process(delta: float) -> void:
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - real * 1.6)
 		j = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * _shake * 0.9
-	cam.global_position = _focus + Vector3(0, 0.7, 0) + dir * distance + j
+	cam.global_position = _focus + Vector3(0, 0.7 + pl.altitude * 0.8, 0) + dir * distance + j
 	cam.global_basis = Basis(Vector3.UP, YAW) * Basis(Vector3.RIGHT, -pitch)

@@ -9,7 +9,7 @@ var main: Node
 
 ## Independent parts, so verify.sh can run them side by side. Each part boots its
 ## own world and its own save file. Pick one with `-- --part=story`.
-const PARTS := ["story", "bargains", "systems", "interface", "hunter"]
+const PARTS := ["story", "bargains", "bargains2", "systems", "interface", "hunter", "missions", "pressure", "chases"]
 
 
 func _ready() -> void:
@@ -22,6 +22,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	Game.save_path = "user://test_save_%s.json" % part
+	Settings.path = "user://test_settings_%s.cfg" % part
 	_remove_save()
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
@@ -46,6 +47,23 @@ func _ready() -> void:
 		"hunter":
 			await _boot_free_roam()
 			await _test_hunter()
+		"bargains2":
+			await _boot_free_roam()
+			await _test_new_bargains()
+		"chases":
+			await _boot_free_roam()
+			await _test_chases()
+		"missions":
+			await _boot_free_roam()
+			await _test_missions()
+			_test_endings()
+		"pressure":
+			await _boot_free_roam()
+			await _test_panic_levels()
+			await _test_company()
+			await _test_animals()
+			await _test_strains()
+			_test_old_save()
 	_remove_save()
 	print("RESULT %s: %d checks, %d failed" % [part, checks, fails])
 	get_tree().quit(1 if fails > 0 or checks == 0 else 0)
@@ -61,6 +79,7 @@ func _boot_free_roam() -> void:
 	await _until(func(): return Game.running and Game.player.mode == Player.Mode.FOOT, 5)
 	main.night_shift.step = NightShift.Step.DONE
 	Game.flags.night_shift_done = true
+	Game.story._start_t = INF   # missions start only where a test wants them
 
 
 func check(ok: bool, what: String) -> void:
@@ -142,11 +161,29 @@ func _test_reachability() -> void:
 		if k in ["rat_start", "tech_a", "tech_b", "shaft"]:
 			continue
 		var goal := _place(k)
-		var path := Game.city.path(from, goal)
+		var start := from
+		if Game.city.in_basement(goal):   # rooms off the map: from their stairs
+			for p in Game.city.portals:
+				if p.inside.distance_to(goal) < 45.0:
+					start = p.inside
+		var path := Game.city.path(start, goal)
 		var end := path[path.size() - 1] if path.size() > 0 else Vector3.INF
 		if end.distance_to(goal) > 1.7:
 			check(false, "%s: path ends %.1f m short" % [k, end.distance_to(goal)])
 	check(true, "%d places checked" % Game.city.places.size())
+	for p in Game.city.portals + Game.city.grates.map(func(g): return {"outside": g}):
+		var path := Game.city.path(from, p.outside)
+		if path.is_empty() or path[path.size() - 1].distance_to(p.outside) > 1.5:
+			check(false, "way down at %s cannot be reached" % p.outside)
+	var blocked := 0
+	for c in Game.cars:
+		for i in c.ai_loop.size():
+			var a: Vector3 = c.ai_loop[i]
+			var b: Vector3 = c.ai_loop[(i + 1) % c.ai_loop.size()]
+			for k in 20:
+				if Game.city.snap(a.lerp(b, k / 20.0)).distance_to(a.lerp(b, k / 20.0)) > 0.8:
+					blocked += 1
+	check(blocked == 0, "traffic lanes are clear in every quarter (%d blocked)" % blocked)
 
 
 func _test_night_shift() -> void:
@@ -155,7 +192,7 @@ func _test_night_shift() -> void:
 	await _until(func(): return Game.running and Game.player.mode == Player.Mode.FOOT, 5)
 	var ns: NightShift = main.night_shift
 	var pl := Game.player
-	check(pl.body.is_rat and ns.step == NightShift.Step.RAT, "wakes as a rat in the basement")
+	check(pl.body.is_animal and ns.step == NightShift.Step.RAT, "wakes as a rat in the basement")
 	ns.tech.set_physics_process(false)
 	ns.tech.global_position = City.BASE + Vector3(0, 0, -7.5)
 	ns.tech.face(City.BASE + Vector3(-9, 0, -7.5))
@@ -164,7 +201,7 @@ func _test_night_shift() -> void:
 	first.global_position = City.BASE + Vector3(-3, 0, -7.5)
 	ns.tech.set_physics_process(true)
 	check(await _until(func(): return pl.body.get_instance_id() != first_id and pl.mode == Player.Mode.FOOT, 8), "the technician stamps on a rat he sees")
-	check(pl.body.is_rat and pl.body.global_position.distance_to(_place("rat_start")) < 2.0, "and you wake in the cage room again")
+	check(pl.body.is_animal and pl.body.global_position.distance_to(_place("rat_start")) < 2.0, "and you wake in the cage room again")
 	ns.tech.queue_free()   # from here on, keep the bot's run deterministic
 	for c in Game.cars.duplicate():
 		if not c.ai_loop.is_empty():
@@ -308,6 +345,8 @@ func _test_grafts() -> void:
 		await pl.infect(s)
 		s.global_position = Game.city.snap(Vector3(-41, 0, 92))
 	check(Game.grafts == ["clinical_eye", "feed", "shortcuts"], "three Grafts taken")
+	check(Game.trace > 20.0, "and every one is a thread for Meridian to pull")
+	Game.trace = 0.0
 	check(pl.body.can_open(["lab"]), "a Graft carries access into any body")
 	var c := _find("commuter")
 	await _ride(c, Vector3(-41, 0, 90))
@@ -340,7 +379,7 @@ func _test_burn_out_and_arrest() -> void:
 		if p != q and p.global_position.distance_to(q.global_position) < 12:
 			p.global_position = Vector3(90, 0, 60)
 	q.vitality = 0.01
-	check(await _until(func(): return pl.body.is_rat and pl.mode == Player.Mode.FOOT, 12), "nobody near: wakes as a rat")
+	check(await _until(func(): return pl.body.is_animal and pl.mode == Player.Mode.FOOT, 12), "nobody near: wakes as a rat")
 	check(pl.body.global_position.distance_to(q.global_position) < 14 if is_instance_valid(q) else true, "close to where it happened")
 	var w := Game.population.spawn_stranger(Vector3(-20, 0, 90))
 	await _ride(w, Vector3(-20, 0, 90))
@@ -376,16 +415,16 @@ func _test_cars_and_panic() -> void:
 	await _until(func(): return car.speed_abs() < 1, 6)
 	pl.exit_car()
 	check(pl.mode == Player.Mode.FOOT and s.visible, "gets out")
-	Game.set_panic(40)
+	Game.set_panic(35)
 	check(Game.panic_level == 2, "Panic 2: Caution")
-	Game.set_panic(70)
+	Game.set_panic(45)
 	await _frames(3)
 	check(Game.panic_level == 3 and Game.population.checkpoints.size() == 3, "Panic 3 raises checkpoints")
 	check(not s.can_open(Game.city.doors.filter(func(d): return d.hospital_entry)[0].effective_tags()), "and restricts the hospital")
 	Game.flags.vouched = false
-	await _ride(s, Game.city.checkpoint_sites[1])
+	await _ride(s, Game.city.checkpoint_sites()[1])
 	check(await _until(func(): return s.wanted > 0, 3), "crossing one with the wrong body makes it wanted")
-	Game.set_panic(62)
+	Game.set_panic(39)
 	check(Game.panic_level == 3, "levels do not flicker at the edge")
 	Game.set_panic(10)
 	await _frames(3)
@@ -477,7 +516,7 @@ func _test_interface() -> void:
 	check(await _until(func(): return Game.running and Game.player.mode == Player.Mode.FOOT, 5), "Continue is offered first and works")
 	check(Game.grafts == ["night_codes"] and main.night_shift.step == NightShift.Step.DONE, "with everything you stole")
 	await _frames(300)
-	check(Game.player.body.is_rat, "free roam runs")
+	check(Game.player.body.is_animal, "free roam runs")
 
 
 ## The lab chase as people really play it: slow to react, walking, or caught.
@@ -541,3 +580,383 @@ func _test_hunter() -> void:
 	check(h._stun > 2.5, "the Bite key throws it off")
 	var d := await _chase("rat", 2.0, true, true)
 	check(d.escaped, "even as a rat")
+
+
+## Put everything dangerous away and give the player a fresh, healthy body.
+func _calm() -> void:
+	Game.company.clear_hunters()
+	Game.trace = 0.0
+	Game.set_panic(0.0)
+	Game.company.habits.clear()
+
+
+func _test_new_bargains() -> void:
+	print("Bargains beyond the Hill")
+	for c in [["pavel", "school", 9.0], ["luka", "rehab", 12.0], ["gregor", "brother", 12.0], ["nikos", "crate", 12.0]]:
+		_calm()
+		var p := _find(c[0])
+		Game.clock = c[2] * 60.0
+		await _ride(p, p.global_position)
+		check(await _until(func(): return Game.bargain_state.get(c[1], "") == "accepted", 12), "%s asks" % c[0])
+		if not Game.bargains.active.has(c[1]):
+			continue
+		if c[1] == "school":
+			check(absf(Game.bargains.active.school.left - 420.0) < 15.0, "four o'clock is a time of day")
+		for step in Hosts.BARGAINS[c[1]].steps:
+			if not await _walk(_place(step.at), 1.5, 150):
+				check(false, "%s cannot reach %s" % [c[0], step.at])
+			await _frames(10)
+			if step.has("use"):
+				Game.player.interact()
+			else:
+				await _until(func(): return Game.bargain_state[c[1]] == "done", 10)
+		check(Game.bargain_state[c[1]] == "done" and Game.flags.get(Hosts.BARGAINS[c[1]].flag, false), "%s: delivered on foot, reward unlocked" % c[1])
+	check(Game.player.body.can_open(["zavod"]) and not Game.player.body.is_animal, "Gregor's door opens Red Dawn to any body")
+	# Pavel cannot promise four o'clock at night.
+	Game.bargain_state.erase("school")
+	Game.clock = 22 * 60.0
+	await _ride(_find("pavel"), _place("playground"))
+	await _frames(600)
+	check(Game.bargain_state.get("school", "") == "", "school is not offered at night")
+	# The liar.
+	var hum := Game.humanity
+	await _ride(_find("reznik"), _place("playground2"))
+	Game.bargains.accept("daughter", "reznik")
+	Game.bargains._advance("daughter")
+	check(Game.bargain_state.daughter == "regretted" and Game.humanity < hum, "keeping a liar's bargain costs you")
+	# Dormant, promises lapse unless they trust you.
+	Game.bargains.accept("grave", "ivanov")
+	Game.relation("ivanov").trust = 80.0
+	Game.bargains.sleep_through(9.0)
+	check(Game.bargains.active.has("grave"), "a host who trusts you covers for you once")
+	Game.bargains.sleep_through(9.0)
+	check(Game.bargain_state.grave == "broken", "and only once")
+	# Ways around a sealed river.
+	var pl := Game.player
+	var s := Game.population.spawn_stranger(Game.city.grates[0])
+	await _ride(s, Game.city.grates[0])
+	await _frames(12)
+	check(pl.near_item != null and pl.near_item.label.call() == "Into the sewer", "Luka's people let a human use the sewers")
+	var before := s.global_position
+	pl.interact()
+	await _until(func(): return pl.mode == Player.Mode.FOOT and s.global_position.distance_to(before) > 10.0, 3)
+	check(s.global_position.distance_to(before) > 10.0, "and you come up somewhere else")
+	await _ride(s, _place("ferry_port"))
+	await _frames(12)
+	pl.interact()
+	await _until(func(): return s.global_position.distance_to(_place("ferry_hill")) < 3.0, 3)
+	check(s.global_position.distance_to(_place("ferry_hill")) < 3.0, "the ferry crosses the river")
+
+
+## Plays whatever step is open the way a player must: right body, real doors,
+## real stairs. Harm is healed away: this proves the path, not the difficulty.
+func _solve(id: String) -> bool:
+	var st := Game.story
+	var pl := Game.player
+	for guard in 40:
+		if st.is_done(id) or (id == "treiape" and Game.flags.has("endings")):
+			return true
+		if not st.is_open(id):
+			return false
+		var i: int = Game.story_steps[id]
+		var step := st.step_of(id)
+		await _until(func(): return pl.mode == Player.Mode.FOOT and not st._busy, 10)
+		pl.body.health = 100.0
+		pl.body.vitality = pl.body.vitality_max
+		if not st.fits(step):
+			var k := st._key_holder(step.need) if step.has("need") else null
+			if step.has("need") and k == null:
+				print("    nobody can open %s" % str(step.need))
+				return false
+			await _ride(k if k else Game.population.spawn_stranger(pl.body.global_position), k.global_position if k else pl.body.global_position)
+		if step.has("fn"):
+			await _ride(pl.body, Game.city.walk_node(0, 0, Game.quarter))
+			await _until(func(): return not st.is_open(id) or Game.story_steps[id] != i, 20)
+		else:
+			for hop in 3:   # through as many stairs as it takes
+				var goal := _place(step.at)
+				var via := Story.route(goal)
+				if via == goal:
+					break
+				if Game.city.in_basement(via) == Game.city.in_basement(pl.body.global_position) and pl.body.global_position.distance_to(via) > 90.0:
+					await _ride(pl.body, Game.city.walk_node(2, 2, Game.city.quarter_at(via)))
+				if not await _walk(via, 1.3, 60, true):
+					return false
+				await _frames(12)
+				pl.interact()
+				await _until(func(): return pl.mode == Player.Mode.FOOT and pl.body.global_position.distance_to(via) > 20.0, 3)
+			var goal := _place(step.at)
+			if pl.body.global_position.distance_to(goal) > 100.0 and not Game.city.in_basement(goal) and step.at != "culture_door":
+				await _ride(pl.body, Game.city.walk_node(2, 2, Game.city.quarter_at(goal)))
+			elif step.at == "culture_door":
+				await _ride(pl.body, Game.city.walk_node(4, 0, 3))
+			for try_ in 4:
+				await _walk(goal, 1.5, 20, true)
+				pl.body.health = 100.0
+				pl.body.vitality = pl.body.vitality_max
+				await _frames(12)
+				if step.has("use") and st.is_open(id) and Game.story_steps[id] == i:
+					pl.interact()
+				if await _until(func(): return not st.is_open(id) or Game.story_steps[id] != i or Game.flags.has("endings"), step.get("stay", 1.0) + 2.0):
+					break
+		if st.is_open(id) and Game.story_steps[id] == i and not Game.flags.has("endings"):
+			print("    stuck on %s step %d (%s) at %s, item %s" % [id, i, step.text, pl.body.global_position, pl.near_item.label.call() if pl.near_item else "none"])
+			return false
+	return false
+
+
+func _test_missions() -> void:
+	print("Story missions 2 to 8, played by a bot")
+	Game.hud.auto_answer = 0
+	_calm()
+	var s := Game.population.spawn_stranger(Vector3(28, 0, 8))
+	await _ride(s, Vector3(28, 0, 8))
+	var st := Game.story
+	for id in Missions.ORDER:
+		st._start_t = 0.0
+		await _until(func(): return st.is_open(id), 8)
+		check(st.is_open(id), "%s opens" % id)
+		if id == "coldstore":
+			await _until(func(): return st.is_open("ministry"), 8)
+			check(st.is_open("ministry"), "after Selin, Zavod and the Port open in either order")
+			var t0 := st.tracked
+			st.track_next()
+			check(st.tracked != t0, "and you can switch between them")
+		check(await _solve(id), "%s can be finished" % id)
+		_calm()
+	check(Game.flags.get("selin_knows", false) and Game.flags.get("vaccine", "") == "free", "choices are remembered")
+	check(not Game.flags.get("selin_infected", false), "Selin was reached without being infected")
+	check(Game.flags.endings == ["cure"], "an ending plays")
+	# Quit in the middle of the last fight and come back.
+	Game.story_steps.treiape = 4
+	Game.save_game()
+	Game.story_steps.clear()
+	check(Game.load_game() and Game.story_steps.treiape == 4, "mission progress is saved")
+	st.resume()
+	check(Game.story_steps.treiape == 2 and st.actors.has("thirty"), "and a broken-off fight restarts cleanly")
+
+
+func _test_endings() -> void:
+	print("Endings")
+	var ok := true
+	for hum in [10.0, 90.0]:
+		for flags in [{}, {"vaccine": "free", "lindqvist": "confessed", "ines": "free", "selin_knows": true}, {"vaccine": "ruined", "lindqvist": "dead", "ines": "eaten", "selin_infected": true}]:
+			Game.humanity = hum
+			Game.flags = flags
+			for id in Story.ENDINGS:
+				ok = ok and Story.ending_text(id).size() > 3 and Story.epilogue(id).size() >= 2
+	check(ok, "all three have text for every kind of player")
+	Game.flags = {"night_shift_done": true}
+
+
+func _test_panic_levels() -> void:
+	print("Panic 4 to 6")
+	_calm()
+	var s := Game.population.spawn_stranger(Vector3(98, 0, 0))
+	await _ride(s, Vector3(98, 0, 0))
+	check(await _walk(Vector3(156, 0, 0), 2.0, 40), "an open bridge can be walked")
+	await _ride(s, Vector3(98, 0, 0))
+	Game.set_panic(65)
+	await _frames(30)
+	check(Game.panic_level == 4 and Game.city.seals.all(func(x): return x.active), "Panic 4 seals every bridge")
+	check(not await _walk(Vector3(156, 0, 0), 2.0, 8) and s.global_position.x < 130.0, "a stranger cannot cross")
+	var c := Game.population.spawn(Hosts.cop(Game.population.rng), Vector3(98, 0, 2))
+	await _ride(c, Vector3(98, 0, 0))
+	check(await _walk(Vector3(156, 0, 0), 2.0, 40), "a police body can")
+	Game.set_panic(80)
+	Game.company._drone_next = 0.0
+	await _ride(s, Vector3(28, 0, 8))
+	await _until(func(): return not Game.company.drones.is_empty(), 5)
+	check(Game.panic_level == 5 and not Game.company.drones.is_empty(), "Panic 5 brings thermal drones")
+	var d: Node3D = Game.company.drones[0]
+	for i in 200:
+		d.position = s.global_position + Vector3(0, 7, 0)
+		d.set_meta("goal", d.position)
+		s.global_position = Vector3(28, 0, 8)
+		if s.wanted > 0.0 or Game.player.body != s:
+			break
+		await get_tree().physics_frame
+	check(s.wanted > 0.0 or Game.player.body != s, "standing under one gives you away")
+	Game.company.clear_hunters()
+	await _until(func(): return Game.player.mode == Player.Mode.FOOT, 40)
+	s = Game.population.spawn_stranger(Vector3(28, 0, 8))
+	await _ride(s, Vector3(28, 0, 8))
+	Game.set_panic(95)
+	await _frames(5)
+	check(Game.vaccine_t > 0.0, "Panic 6 starts the countdown")
+	var vit := s.vitality_max
+	Game.vaccine_t = 0.05
+	await _frames(10)
+	s.refresh_vitality_max()
+	check(Game.flags.get("vaccinated", false) and Game.panic_level < 3 and s.vitality_max < vit, "afterwards the city is calm and bodies resist")
+	Game.flags.erase("vaccinated")
+	_calm()
+
+
+func _test_company() -> void:
+	print("The Company")
+	var pl := Game.player
+	_calm()
+	var s := Game.population.spawn_stranger(Vector3(-30, 0, 90))
+	await _ride(s, Vector3(-30, 0, 90))
+	Game.trace = 50.0
+	Game.company._next = 0.01
+	check(await _until(func(): return not Game.company.hunters.is_empty(), 3), "at high trace a Hunter comes")
+	check(await _until(func(): return pl.hunter_near or pl.mode == Player.Mode.EJECT, 25), "and finds you")
+	await _until(func(): return pl.mode == Player.Mode.FOOT, 40)
+	for h in Game.company.hunters:
+		h.global_position = Vector3(90, 0, -60)
+		h.set_physics_process(false)
+	check(await _until(func(): return Game.company.hunters.is_empty(), 10), "out of range for long enough, it loses you")
+	_calm()
+	var a := Game.population.spawn_stranger(Vector3(-30, 0, 90))
+	await _ride(a, Vector3(-30, 0, 90))
+	var b := Game.population.spawn_stranger(Vector3(-29, 0, 90))
+	b.is_burner = true
+	await pl.infect(b)
+	check(pl.body == b and pl.caged > 0.0, "a Burner is a cage")
+	await pl.infect(a)
+	check(pl.body == b, "you cannot jump out of it")
+	pl.caged = 0.0
+	await pl.infect(a)
+	check(pl.body == a, "until it loosens")
+	_calm()
+	Game.trace = 60.0
+	await _ride(a, _place("garage_nest"))
+	await _frames(12)
+	var pw := Game.power
+	pl.interact()
+	check(Game.flags.get("garage_nest", false) and Game.trace < 40.0 and Game.power > pw, "burning a nest sets Meridian back")
+	_calm()
+
+
+func _test_animals() -> void:
+	print("Dormancy and animals")
+	var pl := Game.player
+	_calm()
+	for kind in ["rat", "cat", "dog", "pigeon"]:
+		var an := Game.population.spawn(Hosts.animal(kind), Vector3(28, 0, 8))
+		await _ride(an, Vector3(28, 0, 8))
+		var from := an.global_position
+		pl.bot_move = Vector3(-1, 0, 0)
+		await _frames(60)
+		pl.bot_move = Vector3.ZERO
+		check(an.global_position.distance_to(from) > 2.0 and not an.can_infect(), "a %s can be driven" % kind)
+	pl.bot_move = Vector3(0, 0, -1)   # still the pigeon: straight over the hospital
+	pl.body.global_position = Vector3(40, 0, -10)
+	var top := 0.0
+	for i in 600:
+		top = maxf(top, pl.altitude)
+		await get_tree().physics_frame
+		if pl.body.global_position.z < -40.0:
+			break
+	pl.bot_move = Vector3.ZERO
+	check(pl.body.global_position.z < -40.0 and top > 6.0, "a pigeon flies over buildings")
+	var s := Game.population.spawn_stranger(Vector3(-100, 0, 90))
+	await _ride(s, Vector3(-100, 0, 90))
+	for p in Game.people.duplicate():
+		if p != s and p.global_position.distance_to(s.global_position) < 14.0:
+			p.global_position = Vector3(20, 0, 8)
+	Game.humanity = 20.0
+	var t0 := Game.day * 1440.0 + Game.clock
+	s.vitality = 0.01
+	await _until(func(): return pl.body != s and pl.mode == Player.Mode.FOOT, 20)
+	check(pl.body.animal == "rat", "low Humanity wakes you as a rat")
+	check(Game.day * 1440.0 + Game.clock - t0 > 170.0, "hours have passed")
+	Game.humanity = 60.0
+
+
+func _test_strains() -> void:
+	print("Strains")
+	var pl := Game.player
+	_calm()
+	Game.strains.clear()
+	Game.power = 35.0
+	var a := Game.population.spawn_stranger(Vector3(-30, 0, 90))
+	await _ride(a, Vector3(-30, 0, 90))
+	check(await _until(func(): return Game.has_strain("cough"), 6), "Power becomes a strain")
+	var b := Game.population.spawn_stranger(Vector3(-26, 0, 90))
+	b.pinned = true
+	b.act = "idle"
+	pl.aim_dir = Vector3(1, 0, 0)
+	pl.weak_t = 0.0
+	pl.cough()
+	check(await _until(func(): return pl.body != a, 2), "a cough jumps the gap")
+	Game.strains = ["cough", "blood", "echo"] as Array[String]
+	_calm()
+	var c := Game.population.spawn_stranger(pl.body.global_position + Vector3(1, 0, 0))
+	var left := pl.body
+	await pl.infect(c)
+	c.vitality = 0.01
+	await _until(func(): return pl.body != c and pl.mode == Player.Mode.FOOT, 10)
+	check(pl.body == left, "with Echo you fall back into your last host")
+
+
+func _test_old_save() -> void:
+	print("MVP saves")
+	Game.save_enabled = true
+	var f := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": 1, "humanity": 71.0, "power": 20.0, "panic": 40.0, "clock": 300.0, "day": 1, "grafts": ["rush"],
+		"relations": {}, "bargains": {"insulin": "done"}, "lies": 0, "flags": {"night_shift_done": true}, "heal_used_day": -1}))
+	f.close()
+	check(Game.load_game() and Game.grafts == ["rush"] and Game.strains.is_empty() and Game.story_steps.is_empty() and Game.humanity == 71.0, "a save from the MVP still loads")
+
+
+## Every scripted chase after Night Shift, played by somebody who is not good
+## at this: a slow start, one body, no healing, and a late hand on Bite.
+func _test_chases() -> void:
+	print("Scripted chases, played imperfectly")
+	_calm()
+	for c in [["visiting", 3, "volunteer_front", ["hosp_door_out"]], ["coldstore", 3, "cell_log", ["cold_gate"]],
+			["reddawn", 2, "vat1", ["vat2", "vat3"]], ["reddawn", 5, "ines_front", ["works_gate"]],
+			["ministry", 4, "ministry_lift", ["ministry_gate"]], ["treiape", 3, "tank_near", ["valve_a", "valve_b", "valve_c"]]]:
+		var worst := 100.0
+		var lived := 0
+		for run in 3:
+			var r := await _flee(c[0], c[1], c[2], c[3])
+			worst = minf(worst, r)
+			lived += int(r > 0.0)
+		check(lived == 3 and worst >= 30.0, "%s step %d: survived %d of 3, worst health %d" % [c[0], c[1], lived, worst])
+
+
+func _flee(id: String, step: int, from: String, goals: Array) -> float:
+	var pl := Game.player
+	_calm()
+	await _until(func(): return pl.mode == Player.Mode.FOOT and Engine.time_scale == 1.0, 40)
+	var s := Game.population.spawn_stranger(_place(from))
+	s.profile.access = ["medical", "cold", "zavod", "gov", "exec"]
+	s.profile.speed = 3.3
+	await _ride(s, _place(from))
+	Game.story_steps = {id: step}
+	Game.story.tracked = id
+	Game.story._busy = true   # stage it by hand; the bot only runs
+	Game.story._enter(id)
+	await _frames(90)
+	for g in goals:
+		var goal := _place(g)
+		var path := PackedVector3Array()
+		var near := 0
+		for f in 60 * 30:
+			if pl.body != s or pl.mode != Player.Mode.FOOT:
+				pl.bot_move = Vector3.ZERO
+				return 0.0
+			if s.global_position.distance_to(goal) < 1.8:
+				break
+			if f % 20 == 0:
+				path = Game.city.path(s.global_position, goal)
+			while path.size() > 1 and Vector2(path[0].x - s.global_position.x, path[0].z - s.global_position.z).length() < 0.4:
+				path.remove_at(0)
+			var d := path[0] - s.global_position
+			d.y = 0
+			pl.bot_move = d.normalized() * 2.0
+			near = near + 1 if pl.hunter else 0
+			if near > 24:   # 0.4 s to react
+				pl.throw_off()
+			await get_tree().physics_frame
+		pl.bot_move = Vector3.ZERO
+		await _frames(30)   # fumbling for the handle
+	var hp := s.health
+	Game.story_steps.clear()
+	Game.story._stage([])
+	Game.story._busy = false
+	return hp

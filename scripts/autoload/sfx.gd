@@ -8,6 +8,9 @@ var _next := 0
 var _wind: AudioStreamPlayer
 var _alarm: AudioStreamPlayer
 var enabled := true
+var _calm: AudioStreamPlayer
+var _dread: AudioStreamPlayer
+var _tension := 0.0
 
 
 func _ready() -> void:
@@ -41,6 +44,34 @@ func _ready() -> void:
 	_wind = _loop("wind", -20.0)
 	_wind.play()
 	_alarm = _loop("alarm", -14.0)
+	# The score: two loops that cross-fade. Every partial completes whole cycles
+	# in the loop, so the seam is silent.
+	_make("calm", 6.0, func(t):
+		var a := 0.0
+		for n in [[110.0, 1.0], [131.0, 2.0], [165.0, 3.0], [220.5, 1.0]]:
+			a += sin(TAU * n[0] * t) * (0.55 + 0.45 * sin(TAU * n[1] * t / 6.0))
+		return a * 0.12, true)
+	_make("dread", 4.0, func(t):
+		var beat := fmod(t, 1.0)
+		return sin(TAU * 55.0 * t) * exp(-beat * 5.0) * 0.6 + (sin(TAU * 110.0 * t) + sin(TAU * 116.5 * t)) * 0.13 * (0.6 + 0.4 * sin(TAU * t / 4.0)), true)
+	_calm = _loop("calm", -60.0)
+	_calm.play()
+	_dread = _loop("dread", -60.0)
+	_dread.play()
+
+
+## Music follows trouble: hunted, chased or burning up brings the second loop in.
+func _process(delta: float) -> void:
+	if not enabled:
+		return
+	var want := 0.0
+	var pl := Game.player if Game.running else null
+	if is_instance_valid(pl) and is_instance_valid(pl.body):
+		want = 1.0 if pl.hunter_near or pl.body.wanted > 0.0 else clampf(pl.fever() * 0.8 + Game.panic_level * 0.05, 0.0, 0.9)
+	_tension = move_toward(_tension, want, delta * 0.5)
+	var vol := maxf(Settings.music, 0.0001)
+	_calm.volume_db = linear_to_db(vol * maxf(0.0001, 1.0 - _tension) * 0.5)
+	_dread.volume_db = linear_to_db(vol * maxf(0.0001, _tension) * 0.6)
 
 
 var _lp := 0.0

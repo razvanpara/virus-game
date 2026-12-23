@@ -25,6 +25,8 @@ func _ready() -> void:
 	Game.population = _add(world, Population.new())
 	Game.voice = _add(world, Voice.new())
 	Game.bargains = _add(world, Bargains.new())
+	Game.company = _add(world, Company.new())
+	Game.story = _add(world, Story.new())
 	night_shift = _add(world, NightShift.new())
 	hud.main = self
 	Game.population.populate_ambient()
@@ -71,13 +73,14 @@ func continue_game() -> void:
 	await Game.hud.fade(true, 0.5)
 	Game.population.populate(false)
 	Game.population._on_panic(Game.panic_level)
-	var rat := Game.population.spawn(Hosts.rat(), Game.city.snap(Game.city.places.payphone + Vector3(3, 0, 0)))
+	var rat := Game.population.spawn(Hosts.rat(), Game.city.snap(Game.city.places[["payphone", "block14", "canteen_out", "fountain"][Game.quarter]] + Vector3(3, 0, 0)))
 	Game.player.possess(rat)
 	Game.camera.snap()
 	Game.running = true
+	Game.story.resume()
 	Game.hud.enter_game(true)
 	await Game.hud.fade(false, 1.2)
-	Game.hud.toast("You slept in a wall", "It is morning, or near enough. The Hill is open.", Color("8fb3a0"))
+	Game.hud.toast("You slept in a wall", "%s. Nobody noticed. Nobody ever does." % City.QUARTERS[Game.quarter].name, Color("8fb3a0"))
 
 
 func restart() -> void:

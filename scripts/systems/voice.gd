@@ -21,7 +21,7 @@ func say(who: Person, text: String) -> void:
 ## A line from the bark pools. `force` skips the anti-noise cooldown.
 func bark(event: String, force := false) -> void:
 	var b := Game.player.body
-	if b == null or b.is_rat or (_cd > 0.0 and not force):
+	if b == null or b.is_animal or (_cd > 0.0 and not force):
 		return
 	_cd = 9.0
 	var line := Hosts.bark(event, b.trust)
@@ -37,7 +37,7 @@ func _on_host(p: Person) -> void:
 	_busy = minf(_busy, 0.4)
 	_cd = 6.0
 	_idle = randf_range(35, 55)
-	if p.is_rat:
+	if p.is_animal:
 		return
 	if p.id != "":
 		var r := Game.relation(p.id)
@@ -57,7 +57,7 @@ func _process(delta: float) -> void:
 		_busy = 1.4 + l.text.length() * 0.05
 		Game.hud.subtitle(l.who, l.text, l.pitch, _busy + 0.3, l.fever)
 	var b := Game.player.body if Game.player else null
-	if b == null or b.is_rat or Game.player.mode in [Player.Mode.EJECT, Player.Mode.BUSY]:
+	if b == null or b.is_animal or Game.player.mode in [Player.Mode.EJECT, Player.Mode.BUSY]:
 		return
 	_idle -= delta
 	if _idle <= 0.0 and _queue.is_empty() and _busy < -4.0:

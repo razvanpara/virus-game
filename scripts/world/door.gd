@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 func _someone_near() -> bool:
 	var need := effective_tags()
 	for p in Game.people:
-		if p.is_rat or p.state == Person.State.DEAD:
+		if p.is_animal or p.state == Person.State.DEAD:
 			continue
 		if absf(p.global_position.x - global_position.x) < 2.0 and absf(p.global_position.z - global_position.z) < 2.0:
 			# People already mid-doorway keep it open whoever they are.

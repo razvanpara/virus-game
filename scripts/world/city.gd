@@ -1,21 +1,39 @@
 class_name City
 extends Node3D
-## Builds the Hill quarter and the Meridian basement from code: geometry,
+## Builds Sarnov from code: the shared ground, rivers and bridges, the Hill, and
+## (through quarter_*.gd) the other three quarters and the island. Geometry,
 ## colliders, the navigation mesh, doors, lamps and the named places every
 ## other system refers to. +X is east, +Z is south, one unit is one metre.
 
-const BOUNDS := Rect2(-114, -102, 221, 204)
+## Four quarters around a confluence. Rivers are 44 m wide. Road positions are
+## relative to the quarter's centre; index 1 is always 0 so the bridges line up.
+## `reach`: how loudly an incident here echoes through the whole city.
+const QUARTERS := [
+	{"id": "hill", "name": "The Hill", "c": Vector3(0, 0, 0), "xs": [-80.0, 0.0, 80.0], "zs": [-70.0, 0.0, 70.0], "rect": Rect2(-114, -102, 221, 204), "reach": 1.0},
+	{"id": "blocks", "name": "The Blocks", "c": Vector3(258, 0, 0), "xs": [-80.0, 0.0, 72.0], "zs": [-64.0, 0.0, 56.0], "rect": Rect2(151, -102, 221, 204), "reach": 0.7},
+	{"id": "zavod", "name": "Zavod", "c": Vector3(258, 0, 248), "xs": [-80.0, 0.0, 60.0], "zs": [-62.0, 0.0, 74.0], "rect": Rect2(151, 146, 221, 204), "reach": 0.8},
+	{"id": "port", "name": "Port and Government", "c": Vector3(0, 0, 248), "xs": [-70.0, 0.0, 80.0], "zs": [-70.0, 0.0, 50.0], "rect": Rect2(-114, 146, 221, 204), "reach": 1.5},
+]
+const ISLAND := Rect2(112, 107, 34, 34)
+const CAUSEWAY := Rect2(102, 137, 15, 14)
+## rect, true when it runs east-west, true when cars may use it
+const BRIDGES := [
+	[Rect2(107, -7, 44, 14), true, true], [Rect2(-7, 102, 14, 44), false, true],
+	[Rect2(251, 102, 14, 44), false, true], [Rect2(107, 241, 44, 14), true, true],
+	[Rect2(107, -72.5, 44, 5), true, false], [Rect2(107, 315.5, 44, 5), true, false],
+]
 const BASE := Vector3(-300, 0, 0)     ## the basement lives far off the street map
 const WALL_LOW := 1.35                ## height of the cutaway walls inside buildings
-const WALK_X := [-86.5, -73.5, -6.5, 6.5, 73.5, 86.5]
-const WALK_Z := [-76.5, -63.5, -6.5, 6.5, 63.5, 76.5]
 
 var places := {}
 var buildings: Array[Dictionary] = []  ## {rect, height, meshes, inside}
 var doors: Array[Door] = []
 var grates: Array[Vector3] = []
 var lamps: Array[OmniLight3D] = []
-var checkpoint_sites: Array[Vector3] = [Vector3(0, 0, -38), Vector3(42, 0, 0), Vector3(0, 0, 38)]
+var seals: Array[Seal] = []
+var causeway_gate: StaticBody3D
+var portals: Array[Dictionary] = []
+var floors: Array[Rect2] = []          ## off-map interiors that need navmesh
 var gate_boom: Node3D
 var gate_broken := false
 var lab_door: Door
@@ -30,10 +48,9 @@ var _los := PhysicsRayQueryParameters3D.new()
 func build() -> void:
 	_rng.seed = 31
 	Game.city = self
-	_world = StaticBody3D.new()
+	_world = StaticBody3D.new()   # enters the tree when complete, so the body is built once
 	_world.collision_layer = 1
 	_world.collision_mask = 0
-	add_child(_world)
 	_los.collision_mask = 1 | 8
 	_ground()
 	_campus()
@@ -44,7 +61,13 @@ func build() -> void:
 	_basement()
 	_street_furniture()
 	_define_places()
+	QuarterBlocks.build(self)
+	QuarterZavod.build(self)
+	QuarterPort.build(self)
+	Confluence.build(self)
+	add_child(_world)
 	_bake()
+	_make_portals()
 
 
 ## ------------------------------------------------------------------ queries
@@ -77,12 +100,34 @@ func inside_building(pos: Vector3) -> bool:
 	return in_basement(pos)
 
 
+func is_freezing(pos: Vector3) -> bool:
+	return Rect2(270, 198, 36, 30).has_point(Vector2(pos.x, pos.z))   # the Cold Store
+
+
 func on_campus(pos: Vector3) -> bool:
 	return pos.x > -72 and pos.x < -8 and pos.z > -62 and pos.z < -8.5
 
 
-func walk_node(i: int, j: int) -> Vector3:
-	return Vector3(WALK_X[i], 0, WALK_Z[j])
+## Pavement corners: six by six per quarter, two per road on each axis.
+func walk_node(i: int, j: int, q := 0) -> Vector3:
+	var d: Dictionary = QUARTERS[q]
+	return d.c + Vector3(d.xs[i / 2] + (6.5 if i % 2 else -6.5), 0, d.zs[j / 2] + (6.5 if j % 2 else -6.5))
+
+
+## Index into QUARTERS. The island counts as the Port, interiors as the
+## quarter their door is in.
+func quarter_at(pos: Vector3) -> int:
+	if in_basement(pos):
+		for p in portals:
+			if p.inside.distance_to(pos) < 36.0:
+				return quarter_at(p.outside)
+		return 0
+	return (0 if pos.z < 124.0 else 3) if pos.x < 129.0 else (1 if pos.z < 124.0 else 2)
+
+
+func checkpoint_sites(q := 0) -> Array[Vector3]:
+	var d: Dictionary = QUARTERS[q]
+	return [d.c + Vector3(d.xs[1], 0, (d.zs[0] + d.zs[1]) / 2.0), d.c + Vector3((d.xs[1] + d.xs[2]) / 2.0, 0, d.zs[1]), d.c + Vector3(d.xs[1], 0, (d.zs[1] + d.zs[2]) / 2.0)]
 
 
 ## ------------------------------------------------------------- build helpers
@@ -246,62 +291,122 @@ func _bench(x: float, z: float, along_x := true) -> void:
 ## ------------------------------------------------------------------ districts
 
 func _ground() -> void:
-	_slab(-260, -260, 107, 260, 0.0, Mats.ground(Color("3a3e40"), 0.72))
-	_slab(151, -260, 420, 260, 0.0, Mats.ground(Color("3a3e40"), 0.72))
-	_slab(107, -260, 151, 260, -0.6, Mats.solid(Color("1c2a30"), 0.12))
-	for i in 26:  # drifting ice on the half-frozen Mora
-		var p := Vector3(_rng.randf_range(110, 148), -0.52, _rng.randf_range(-110, 110))
+	var dirt := Mats.ground(Color("3a3e40"), 0.72)
+	var bank := Mats.solid(Color("55595c"))
+	_slab(-260, -260, 107, 102, 0.0, dirt)
+	_slab(151, -260, 560, 102, 0.0, dirt)
+	_slab(151, 146, 560, 540, 0.0, dirt)
+	_slab(-260, 146, 107, 540, 0.0, dirt)
+	_slab(-260, -260, 560, 540, -0.6, Mats.solid(Color("1c2a30"), 0.12))
+	for i in 90:   # drifting ice on the half-frozen rivers
+		var across := _rng.randf_range(4, 40)
+		var along := _rng.randf_range(-105, 350)
+		var p := Vector3(107 + across, -0.52, along) if i % 2 else Vector3(along, -0.52, 102 + across)
 		var ice := Mats.add_box(self, p, Vector3(_rng.randf_range(3, 9), 0.1, _rng.randf_range(3, 9)), Mats.solid(Color("8fa3ad"), 0.3))
 		ice.rotation.y = _rng.randf() * TAU
-	Mats.add_box(self, Vector3(107, -0.2, 0), Vector3(0.8, 1.6, 260), Mats.solid(Color("55595c")))
+	for q in QUARTERS:
+		_roads(q)
+	# Embankments: a wall along every river edge, open where a bridge lands.
+	for x in [107.0, 151.0]:
+		_bank(false, x, -104, 102, [[0.0, 14.0], [-70.0, 5.0]], bank)
+		_bank(false, x, 146.0 if x > 120 else 151.0, 352, [[248.0, 14.0], [318.0, 5.0]], bank)
+	for z in [102.0, 146.0]:
+		_bank(true, z, -116, 107.0 if z < 120 else 102.0, [[0.0, 14.0]], bank)
+		_bank(true, z, 151, 374, [[258.0, 14.0]], bank)
+	# The end of the world.
+	for r in [[-116, -104, -114, 352], [372, -104, 374, 352], [-116, -104, 374, -102], [-116, 350, 374, 352]]:
+		_solid(r[0], r[1], r[2], r[3], 6)
+	for b in BRIDGES:
+		_bridge(b[0], b[1], b[2])
+	var greys := [Color("6a6f70"), Color("5d6668"), Color("746e64"), Color("586064")]
+	for k in range(-100, 351, 38):   # more panel blocks in the fog, so the city does not end
+		for side in [[-150.0, k], [402.0, k], [k * 1.1, -138.0], [k * 1.1, 386.0]]:
+			Mats.add_box(self, Vector3(side[0], 14, side[1]), Vector3(14, 28, 22), Mats.facade(greys[absi(k) % 4], true, 0.25))
+
+
+func _bank(along_x: bool, fixed: float, a: float, b: float, gaps: Array, mat: Material) -> void:
+	for s in _segments(a, b, gaps.filter(func(g): return g[0] > a and g[0] < b)):
+		var mid: float = (s[0] + s[1]) / 2.0
+		var length: float = s[1] - s[0]
+		if along_x:
+			Mats.add_box(self, Vector3(mid, 0, fixed), Vector3(length, 1.3, 0.8), mat)
+			_solid(s[0], fixed - 0.4, s[1], fixed + 0.4, 1.0)
+		else:
+			Mats.add_box(self, Vector3(fixed, 0, mid), Vector3(0.8, 1.3, length), mat)
+			_solid(fixed - 0.4, s[0], fixed + 0.4, s[1], 1.0)
+
+
+func _bridge(r: Rect2, along_x: bool, cars: bool) -> void:
+	var walk := Mats.ground(Color("4d5154"), 0.4)
+	_slab(r.position.x - 0.5, r.position.y, r.end.x + 0.5, r.end.y, 0.03, walk)
+	if cars:
+		var road := Mats.ground(Color("1d2023"), 0.2)
+		if along_x:
+			_slab(r.position.x - 23, r.position.y + 2, r.end.x + 23, r.end.y - 2, 0.04, road)
+		else:
+			_slab(r.position.x + 2, r.position.y - 27, r.end.x - 2, r.end.y + 27, 0.04, road)
+	var steel := Mats.solid(Color("4c5257"))
+	for side in [0, 1]:
+		if along_x:
+			var z := r.position.y if side == 0 else r.end.y
+			_solid(r.position.x, z - 0.2, r.end.x, z + 0.2, 1.1)
+			Mats.add_box(self, Vector3(r.get_center().x, 0.5, z), Vector3(r.size.x, 1.0, 0.25), steel)
+			if cars:
+				for x in [r.position.x + 6, r.end.x - 6]:
+					Mats.add_box(self, Vector3(x, 3, z), Vector3(0.8, 6, 0.8), steel)
+		else:
+			var x := r.position.x if side == 0 else r.end.x
+			_solid(x - 0.2, r.position.y, x + 0.2, r.end.y, 1.1)
+			Mats.add_box(self, Vector3(x, 0.5, r.get_center().y), Vector3(0.25, 1.0, r.size.y), steel)
+			if cars:
+				for z in [r.position.y + 6, r.end.y - 6]:
+					Mats.add_box(self, Vector3(x, 3, z), Vector3(0.8, 6, 0.8), steel)
+	var c := r.get_center()
+	_light(Vector3(c.x, 4.5, c.y), Color("ffb06a"), 3.0, 16)
+	var seal := Seal.new()
+	seal.position = Vector3(c.x, 0, c.y)
+	add_child(seal)
+	seal.setup(r.size.y if along_x else r.size.x, along_x)
+	seals.append(seal)
+
+
+func _roads(q: Dictionary) -> void:
+	var c: Vector3 = q.c
 	var walk := Mats.ground(Color("4d5154"), 0.45)
 	var road := Mats.ground(Color("1d2023"), 0.27)
-	for x in [-80.0, 0.0, 80.0]:
-		_slab(x - 8, -78, x + 8, 78, 0.02, walk)
-	for z in [-70.0, 0.0, 70.0]:
-		_slab(-88, z - 8, 88, z + 8, 0.025, walk)
-	for x in [-80.0, 0.0, 80.0]:
-		_slab(x - 5, -75, x + 5, 75, 0.035, road)
-	for z in [-70.0, 0.0, 70.0]:
-		_slab(-85, z - 5, 85, z + 5, 0.04, road)
-	_slab(85, -5, 160, 5, 0.04, road)
-	_slab(88, -7, 160, 7, 0.03, walk)
 	var paint := Mats.solid(Color("8b8f8a"))
-	for x in [-80.0, 0.0, 80.0]:
-		for i in range(-15, 16):
-			if absf(fposmod(i * 4.7 + 35.0, 70.0) - 35.0) > 7.0:
-				_slab(x - 0.08, i * 4.7 - 1, x + 0.08, i * 4.7 + 1, 0.05, paint)
-	for z in [-70.0, 0.0, 70.0]:
-		for i in range(-17, 18):
-			if absf(fposmod(i * 4.7 + 40.0, 80.0) - 40.0) > 7.0:
-				_slab(i * 4.7 - 1, z - 0.08, i * 4.7 + 1, z + 0.08, 0.05, paint)
-	# Crosswalks on every arm of every junction.
-	for x in [-80.0, 0.0, 80.0]:
-		for z in [-70.0, 0.0, 70.0]:
+	var x0: float = c.x + q.xs[0]
+	var x2: float = c.x + q.xs[2]
+	var z0: float = c.z + q.zs[0]
+	var z2: float = c.z + q.zs[2]
+	for x in q.xs:
+		_slab(c.x + x - 8, z0 - 8, c.x + x + 8, z2 + 8, 0.02, walk)
+		_slab(c.x + x - 5, z0 - 5, c.x + x + 5, z2 + 5, 0.035, road)
+	for z in q.zs:
+		_slab(x0 - 8, c.z + z - 8, x2 + 8, c.z + z + 8, 0.025, walk)
+		_slab(x0 - 5, c.z + z - 5, x2 + 5, c.z + z + 5, 0.04, road)
+	for x in q.xs:   # lane markings, not across junctions
+		var at := z0 + 9
+		while at < z2 - 8:
+			if q.zs.all(func(z): return absf(at - c.z - z) > 8.5):
+				_slab(c.x + x - 0.08, at - 1, c.x + x + 0.08, at + 1, 0.05, paint)
+			at += 5.0
+	for z in q.zs:
+		var at := x0 + 9
+		while at < x2 - 8:
+			if q.xs.all(func(x): return absf(at - c.x - x) > 8.5):
+				_slab(at - 1, c.z + z - 0.08, at + 1, c.z + z + 0.08, 0.05, paint)
+			at += 5.0
+	for xi in 3:   # crosswalks
+		for zi in 3:
+			var x: float = c.x + q.xs[xi]
+			var z: float = c.z + q.zs[zi]
 			for k in range(-4, 5):
 				for side in [-6.4, 6.4]:
-					if absf(x + side) < 84:
+					if not (xi == 0 and side < 0) and not (xi == 2 and side > 0):
 						_slab(x + side - 0.9, z + k - 0.25, x + side + 0.9, z + k + 0.25, 0.052, paint)
-					if absf(z + side) < 75:
+					if not (zi == 0 and side < 0) and not (zi == 2 and side > 0):
 						_slab(x + k - 0.25, z + side - 0.9, x + k + 0.25, z + side + 0.9, 0.052, paint)
-	# World edge.
-	var b := BOUNDS
-	_solid(b.position.x - 2, b.position.y - 2, b.position.x, b.end.y + 2, 6)
-	_solid(b.position.x, b.position.y - 2, b.end.x, b.position.y, 6)
-	_solid(b.position.x, b.end.y, b.end.x, b.end.y + 2, 6)
-	_solid(b.end.x - 0.5, b.position.y, b.end.x + 1, -7, 6)
-	_solid(b.end.x - 0.5, 7, b.end.x + 1, b.end.y, 6)
-	# The bridge to the Blocks: the edge of the map, for now.
-	_solid(111, -7, 113, 7, 6)
-	_solid(106, -7.4, 113, -7, 6)
-	_solid(106, 7, 113, 7.4, 6)
-	for z in [-7.0, 7.0]:
-		Mats.add_box(self, Vector3(130, 0.6, z), Vector3(48, 1.2, 0.3), Mats.solid(Color("5b6064")))
-		for x in [112.0, 130.0, 148.0]:
-			Mats.add_box(self, Vector3(x, 4, z), Vector3(1, 8, 1), Mats.solid(Color("4c5257")))
-	for z in [-3.4, 0.0, 3.4]:
-		Mats.add_box(self, Vector3(111, 0.55, z), Vector3(0.6, 1.1, 2.8), Mats.solid(Color("8a8d8b")))
-	_sign("BRIDGE CLOSED\nBLOCKS: THIS WAY, SOMEDAY", Vector3(110.6, 2.4, 0), Color("ffb14d"), 56, PI / 2)
 
 
 func _campus() -> void:
@@ -479,16 +584,11 @@ func _outskirts() -> void:
 			[-111, -78, -92, -44], [-111, -36, -92, -8], [-111, 6, -92, 34], [-111, 42, -92, 76], [-108, 83, -74, 98]]:
 		_block(r[0], r[1], r[2], r[3], 20.0 + (i * 7) % 13, greys[i % greys.size()])
 		i += 1
-	# Panel blocks beyond the fog, so the city does not end
-	for x in range(-170, -120, 24):
-		for z in range(-120, 121, 34):
-			Mats.add_box(self, Vector3(x, 14, z), Vector3(12, 28, 24), Mats.facade(greys[(x + z) & 3], true, 0.25))
-	for z in range(-120, 121, 40):
-		Mats.add_box(self, Vector3(172, 15, z), Vector3(14, 30, 28), Mats.facade(greys[z & 3], true, 0.25))
 	# Park
 	for k in 22:
 		var p := Vector2(_rng.randf_range(-68, 20), _rng.randf_range(82, 99))
-		_tree(p.x, p.y)
+		if absf(p.x) > 9.5:   # keep the bridge approach clear
+			_tree(p.x, p.y)
 	# Cemetery
 	for s in [[28, 80, 48.5, 80.3], [51.5, 80, 78, 80.3], [28, 80, 28.3, 101], [77.7, 80, 78, 101]]:
 		_solid(s[0], s[1], s[2], s[3])
@@ -508,7 +608,7 @@ func _outskirts() -> void:
 	_lamp(50, 83, Vector2(0, 1))
 	# Embankment
 	for z in range(-70, 90, 13):
-		if absi(z) > 10:
+		if absi(z) > 10 and z != -70:
 			_tree(98, z)
 	for z in [-30, 30]:
 		_bench(103, z, false)
@@ -551,13 +651,19 @@ func _basement() -> void:
 
 
 func _street_furniture() -> void:
-	for x in [-62.0, -38.0, -14.0, 18.0, 42.0, 64.0]:
-		for z in [-70.0, 0.0, 70.0]:
-			_lamp(x, z + 7.4, Vector2(0, -1))
-	for z in [-50.0, -26.0, 26.0, 50.0]:
-		for x in [-80.0, 0.0, 80.0]:
-			_lamp(x + 7.4, z, Vector2(-1, 0))
-	grates = [Vector3(-12, 0, -10.5), Vector3(14, 0, -22), Vector3(-36, 0, 30), Vector3(36, 0, 36), Vector3(24, 0, 84), Vector3(90, 0, -20)]
+	for q in QUARTERS:
+		for z in q.zs:
+			for k in 6:
+				var x := lerpf(q.xs[0] + 17, q.xs[2] - 15, k / 5.0)
+				if q.xs.all(func(r): return absf(x - r) > 9.0):
+					_lamp(q.c.x + x, q.c.z + z + 7.4, Vector2(0, -1))
+		for x in q.xs:
+			for k in 2:
+				for f in [0.3, 0.7]:
+					_lamp(q.c.x + x + 7.4, q.c.z + lerpf(q.zs[k], q.zs[k + 1], f), Vector2(-1, 0))
+	grates = [Vector3(-12, 0, -10.5), Vector3(14, 0, -22), Vector3(-36, 0, 30), Vector3(36, 0, 36), Vector3(24, 0, 84), Vector3(90, 0, -20),
+		Vector3(204, 0, -22), Vector3(276, 0, 26), Vector3(236, 0, 78), Vector3(168, 0, -16), Vector3(270, 0, 206), Vector3(236, 0, 270), Vector3(330, 0, 232),
+		Vector3(-34, 0, 224), Vector3(20, 0, 282), Vector3(94, 0, 262)]
 	for g in grates:
 		_slab(g.x - 0.6, g.z - 0.6, g.x + 0.6, g.z + 0.6, 0.09, Mats.solid(Color("101315"), 0.4))
 		for k in range(-2, 3):
@@ -579,7 +685,7 @@ func _define_places() -> void:
 		"gate": Vector3(-40, 0, -6), "campus_car": Vector3(-46, 0, -19), "campus_car2": Vector3(-30, 0, -19),
 		"petrol": Vector3(49, 0, 15), "petrol2": Vector3(57.8, 0, 15.5), "payphone": Vector3(28, 0, 9.3),
 		"bus_stop": Vector3(66, 0, -8), "bus_stop2": Vector3(-12, 0, 63.6), "kiosk": Vector3(-21.4, 0, 55),
-		"hosp_lobby": Vector3(38, 0, -36), "hosp_lobby2": Vector3(45, 0, -31), "ward": Vector3(23, 0, -48),
+		"hosp_lobby": Vector3(38, 0, -36), "hosp_lobby2": Vector3(45, 0, -31), "volunteer_front": Vector3(45, 0, -28.6), "ward": Vector3(23, 0, -48),
 		"bed1": Vector3(19, 0, -50.9), "bed2": Vector3(23, 0, -50.9), "bed3": Vector3(27, 0, -50.9),
 		"hosp_door_out": Vector3(42, 0, -23), "hosp_door_out2": Vector3(33, 0, -22),
 		"or_table": Vector3(41.4, 0, -49), "archive": Vector3(54, 0, -51.4),
@@ -592,8 +698,13 @@ func _define_places() -> void:
 
 
 func _bake() -> void:
-	var b := BOUNDS
-	for r in [Rect2(b.position.x, b.position.y, b.size.x + 5, b.size.y), Rect2(BASE.x - 20, -12, 32, 24)]:
+	var ground: Array[Rect2] = [Rect2(BASE.x - 20, -12, 32, 24), ISLAND, CAUSEWAY]
+	ground.append_array(floors)
+	for q in QUARTERS:
+		ground.append(q.rect)
+	for br in BRIDGES:
+		ground.append(br[0].grow(0.5))
+	for r in ground:
 		_source.add_faces(PackedVector3Array([
 			Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.position.y), Vector3(r.end.x, 0, r.end.y),
 			Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.end.y), Vector3(r.position.x, 0, r.end.y)]), Transform3D.IDENTITY)
@@ -616,6 +727,59 @@ func _bake() -> void:
 		push_error("Navigation map is not ready after the bake")
 
 
+## Stairs and lifts between the street and rooms that live off the map.
+func portal(outside: Vector3, inside: Vector3, label_in: String, label_out: String, tags := []) -> void:
+	portals.append({"outside": outside, "inside": inside, "in": label_in, "out": label_out, "tags": tags})
+
+
+func _make_portals() -> void:
+	for p in portals:
+		Interactable.make(self, p.outside, func(): return p["in"] if Game.player.body.can_open(p.tags) else "%s: the wrong face" % p["in"],
+			func():
+				if Game.player.body.can_open(p.tags):
+					Game.player.travel(p.inside), 2.0)
+		Interactable.make(self, p.inside, func(): return p.out, func(): Game.player.travel(p.outside), 2.0)
+	for k in ["ferry_hill", "ferry_blocks", "ferry_zavod", "ferry_port"]:
+		_prop(places[k] + Vector3(1.6, 0, 0.6), Vector3(0.4, 2.4, 0.4), Color("5a7f9a"))
+		Interactable.make(self, places[k], func():
+			if Game.player.body.is_animal or Game.bargains.active.has("crate"):
+				return ""
+			return "Take the ferry" if Game.flags.get("ferry", false) else "The captain does not know you", func():
+			if Game.flags.get("ferry", false):
+				_ferry(k), 2.2)
+	for i in grates.size():   # sewers: only for things that fit
+		Interactable.make(self, grates[i], func(): return "Into the sewer" if Game.player.body.animal == "rat" or (Game.flags.get("underground", false) and not Game.player.body.is_animal) else "", _use_grate.bind(i), 1.6)
+
+
+## The ferry crosses whatever the bridges say, once the captain owes you.
+func _ferry(from: String) -> void:
+	var opts := []
+	var keys := []
+	for k in ["ferry_hill", "ferry_blocks", "ferry_zavod", "ferry_port"]:
+		if k != from:
+			keys.append(k)
+			opts.append({"title": QUARTERS[quarter_at(places[k])].name, "text": ""})
+	opts.append({"title": "Stay here", "text": ""})
+	var k: int = await Game.hud.choose("The ferry", "\"Where to? Do not tell me why.\"", opts)
+	if k < keys.size():
+		Game.player.travel(places[keys[k]])
+
+
+## Rats leave the sewer at the nearest grate in the direction they face.
+func _use_grate(i: int) -> void:
+	var best := -1
+	var score := INF
+	for k in grates.size():
+		if k == i:
+			continue
+		var d := grates[k] - grates[i]
+		var sc := d.length() * (1.6 - Game.player.aim_dir.dot(d.normalized()))
+		if sc < score:
+			score = sc
+			best = k
+	Game.player.travel(grates[best] + Vector3(0, 0, 0.6))
+
+
 ## ------------------------------------------------------------------- runtime
 
 func _process(delta: float) -> void:
@@ -631,8 +795,10 @@ func _fade_buildings(delta: float) -> void:
 	var cam := Game.camera.cam.global_position
 	var flat := Vector2(target.x, target.z)
 	for b in buildings:
+		if b.fade == 1.0 and absf(b.rect.get_center().x - flat.x) + absf(b.rect.get_center().y - flat.y) > 110.0:
+			continue
 		var want := 1.0
-		if b.inside and b.rect.has_point(flat):
+		if b.inside and b.rect.has_point(flat) and Game.player.altitude < 4.0:
 			want = 0.0
 		else:
 			var box := AABB(Vector3(b.rect.position.x, 0, b.rect.position.y), Vector3(b.rect.size.x, b.height, b.rect.size.y)).grow(0.6)

@@ -32,7 +32,7 @@ func begin() -> void:
 		{"at": "tech_a", "act": "work", "dur": 4.0}, {"at": "tech_b", "act": "phone", "dur": 6.0}]}, true)
 	tech = Game.population.spawn(prof, Game.city.places.tech_b)
 	var p := Game.city.places
-	Interactable.make(self, p.terminal, func(): return "Read the terminal" if step == Step.LAB and not Game.player.body.is_rat else "", _read_terminal, 2.2)
+	Interactable.make(self, p.terminal, func(): return "Read the terminal" if step == Step.LAB and not Game.player.body.is_animal else "", _read_terminal, 2.2)
 	Interactable.make(self, p.payphone, _phone_label, _use_phone, 2.0)
 	Interactable.make(self, p.okafor_desk, _lure_label, _lure_okafor, 60.0)
 	Game.host_changed.connect(_on_host)
@@ -40,7 +40,7 @@ func begin() -> void:
 
 func objective() -> Dictionary:
 	var p := Game.city.places
-	var rat := Game.player.body.is_rat
+	var rat := Game.player.body.is_animal
 	match step:
 		Step.RAT: return {"text": "Follow the heartbeat", "sub": "This body is dying. Get out through the walls.", "pos": p.shaft}
 		Step.GUARD: return {"text": "Take the sleeping guard", "sub": "%s: touch, quiet. %s: bite, loud." % [Game.hud.glyph("touch"), Game.hud.glyph("bite")], "pos": p.guard_chair}
@@ -102,7 +102,7 @@ func _physics_process(delta: float) -> void:
 				step = Step.PETROL
 				Game.hud.toast("Out", "Nobody gets out of Meridian. You heard that on every shift.", Color("9fe8d8"))
 		Step.PETROL:
-			if not body.is_rat and pos.distance_to(Game.city.places.petrol) < 11.0 and Game.player.mode in [Player.Mode.FOOT, Player.Mode.CAR]:
+			if not body.is_animal and pos.distance_to(Game.city.places.petrol) < 11.0 and Game.player.mode in [Player.Mode.FOOT, Player.Mode.CAR]:
 				_petrol_t = 1.2 if _petrol_t < 0.0 else _petrol_t - delta
 				if _petrol_t <= 0.0:
 					_cough(body)
@@ -156,7 +156,7 @@ func _heartbeat(delta: float, dist: float) -> void:
 
 
 func _on_host(p: Person) -> void:
-	if p.is_rat:
+	if p.is_animal:
 		return
 	if step == Step.GUARD:
 		step = Step.LAB
@@ -178,7 +178,7 @@ func _ensure_scientist() -> void:
 func _lure_label() -> String:
 	var o := _okafor()
 	var b := Game.player.body
-	if step != Step.LAB or _lured or o == null or b.is_rat or b == o or not o.is_awake() or b.can_open(["lab"]):
+	if step != Step.LAB or _lured or o == null or b.is_animal or b == o or not o.is_awake() or b.can_open(["lab"]):
 		return ""
 	if o.global_position.distance_to(b.global_position) > 3.2:
 		return ""
@@ -215,9 +215,7 @@ func _read_terminal() -> void:
 	Sfx.alarm(true)
 	Game.camera.shake(0.4)
 	Game.voice.bark("hunter", true)
-	hunter = Game.population.spawn({"name": "Hunter", "job": "Hunter", "hunter": true, "vit": 9999.0, "speed": 5.5, "fear": 0.0,
-		"trust": 0.0, "pitch": 0.4, "access": ["staff", "lab"], "coat": "3b1f1f", "hair": "191112", "skin": "a79a8f", "intro": [], "idle": []},
-		Game.city.places.hunter_spawn)
+	hunter = Game.population.spawn(Hosts.hunter(), Game.city.places.hunter_spawn)
 	hunter.set_state(Person.State.CHASE)
 	hunter._stun = 3.0
 	Sfx.play("roar", -2.0)
@@ -249,7 +247,7 @@ func _cough(body: Person) -> void:
 
 
 func _phone_label() -> String:
-	if Game.player.body.is_rat:
+	if Game.player.body.is_animal:
 		return ""
 	if step == Step.PHONE:
 		return "Dial the number you remember"
