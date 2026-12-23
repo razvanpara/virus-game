@@ -67,9 +67,9 @@ func _ready() -> void:
 	var car := Game.population.spawn_car("sedan", Vector3(-3, 0, 60), 0)
 	pl.body.global_position = Vector3(-1, 0, 60)
 	pl.enter_car(car)
-	pl.bot_move = Vector3(0, 0, -1)
+	Input.action_press("accelerate")
 	await _shot("driving", 2.6)
-	pl.bot_move = Vector3.ZERO
+	Input.action_release("accelerate")
 	pl.exit_car()
 	Game.set_panic(50)
 	Game.clock = 12 * 60

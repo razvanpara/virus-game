@@ -253,10 +253,16 @@ func _light(pos: Vector3, c: Color, energy: float, range_: float) -> OmniLight3D
 
 func _lamp(x: float, z: float, toward: Vector2) -> void:
 	Mats.add_box(self, Vector3(x, 2.6, z), Vector3(0.14, 5.2, 0.14), Mats.solid(Color("2c3034")))
+	_post(x, z)
 	Mats.add_box(self, Vector3(x + toward.x * 0.8, 5.2, z + toward.y * 0.8), Vector3(0.3 + absf(toward.x) * 1.5, 0.12, 0.3 + absf(toward.y) * 1.5), Mats.glow(Color("ffa04a"), 1.6))
 	var l := _light(Vector3(x + toward.x * 1.3, 4.7, z + toward.y * 1.3), Color("ff9a3d"), 3.6, 15.0)
 	l.omni_attenuation = 0.6   # wide pools rather than hot spots
 	lamps.append(l)
+
+
+## Collision for a thin upright. Low, so it never blocks sight.
+func _post(x: float, z: float, r := 0.08) -> void:
+	_solid(x - r, z - r, x + r, z + r, 1.2)
 
 
 func _sign(text: String, pos: Vector3, c: Color, size := 64, yaw := 0.0) -> Label3D:
@@ -288,6 +294,7 @@ func _bench(x: float, z: float, along_x := true) -> void:
 	var s := Vector3(1.8, 0.12, 0.5) if along_x else Vector3(0.5, 0.12, 1.8)
 	Mats.add_box(self, Vector3(x, 0.45, z), s, Mats.solid(Color("5b4632")))
 	Mats.add_box(self, Vector3(x, 0.2, z), s * Vector3(0.8, 3.4, 0.6), Mats.solid(Color("3b3d40")))
+	_solid(x - s.x / 2, z - s.z / 2, x + s.x / 2, z + s.z / 2, 0.6)
 
 
 ## ------------------------------------------------------------------ districts
@@ -674,6 +681,8 @@ func _street_furniture() -> void:
 	for p in [Vector3(66, 0, -8.2), Vector3(-12, 0, 63.8)]:  # tram and bus shelters
 		Mats.add_box(self, p + Vector3(0, 2.5, 0), Vector3(4.4, 0.12, 1.6), Mats.solid(Color("3d5966")))
 		Mats.add_box(self, p + Vector3(0, 1.3, -0.7 if p.z < 0 else 0.7) + Vector3.ZERO, Vector3(4.2, 2.4, 0.08), Mats.solid(Color("7d99a5"), 0.2))
+		var back: float = p.z + (-0.7 if p.z < 0 else 0.7)
+		_solid(p.x - 2.1, back - 0.05, p.x + 2.1, back + 0.05, 1.2)   # glass: solid, but seen through
 	_sign("TRAM 9  ·  DELAYED", Vector3(66, 3.0, -8.2), Color("ffd27a"), 44)
 
 

@@ -18,6 +18,7 @@ var aiming := false
 var target: Person              ## current infection candidate
 var near_item: Interactable
 var near_car: Car
+var _trigger_down := false      ## the gas is also the trigger: getting out must not fire
 var touch_t := -1.0             ## >= 0 while touching
 var awareness := 0.0
 var bite_t := -1.0
@@ -609,6 +610,8 @@ func fever() -> float:
 func _tick_foot(delta: float) -> void:
 	var dir := _move_input()
 	var sprint := Input.is_action_pressed("sprint") or bot_move.length() > 1.5
+	if not Input.is_action_pressed("fire"):
+		_trigger_down = false
 	if bite_t >= 0.0:
 		_tick_bite(delta)
 		dir = Vector3.ZERO
@@ -626,7 +629,7 @@ func _tick_foot(delta: float) -> void:
 				start_bite()
 		elif Input.is_action_just_pressed("interact"):
 			interact()
-		elif Input.is_action_just_pressed("fire") or (Input.is_action_pressed("fire") and _shoot_cd < -0.1):
+		elif not _trigger_down and (Input.is_action_just_pressed("fire") or (Input.is_action_pressed("fire") and _shoot_cd < -0.1)):
 			shoot()
 	if _stall > 0.0:
 		dir *= 0.12
@@ -638,6 +641,7 @@ func _tick_foot(delta: float) -> void:
 	var spd: float = sprint_speed() if sprint else body.profile.speed
 	spd *= 1.0 - 0.25 * f
 	body.velocity = body.velocity.lerp(dir.limit_length(1.0) * spd, minf(1.0, delta * 12.0))
+	body.velocity = body.around_people(body.velocity)
 	body.move_and_slide()
 	body.position.y = 0.0
 	if body.animal == "pigeon":
@@ -840,10 +844,15 @@ func exit_car() -> void:
 	body.in_car = null
 	body.visible = true
 	body.collision_layer = 2
-	var side := -car.global_transform.basis.x * 1.7
-	var pos := car.global_position + side
-	if not Game.city.clear_line(car.global_position, pos):
-		pos = car.global_position - side
+	_trigger_down = Input.is_action_pressed("fire")
+	# Driver's door, then the other one, then over the boot or the bonnet.
+	var b := car.global_transform.basis
+	var pos := car.global_position - b.x * 1.7
+	for side in [-b.x * 1.7, b.x * 1.7, b.z * 2.8, -b.z * 2.8]:
+		var p: Vector3 = car.global_position + side
+		if Game.city.clear_line(car.global_position, p) and Game.city.snap(p).distance_to(p) < 0.3 and body.beside_obstacles(p).distance_to(p) < 0.05:
+			pos = p
+			break
 	body.global_position = Game.city.snap(pos)
 	body.rotation.y = car.rotation.y
 	mode = Mode.FOOT
@@ -851,13 +860,13 @@ func exit_car() -> void:
 
 func _tick_car(delta: float) -> void:
 	var car := body.in_car
-	var dir := _move_input()
+	var steer := Input.get_axis("steer_right", "steer_left")
 	if _wheel_grab > 0.0:
-		dir = dir.rotated(Vector3.UP, 1.1 * signf(sin(Time.get_ticks_msec() * 0.004)))
+		steer = signf(sin(Time.get_ticks_msec() * 0.004))
 	var f := fever()
 	if f > 0.0:
-		dir = dir.rotated(Vector3.UP, sin(Time.get_ticks_msec() * 0.003) * 0.4 * f)
-	car.drive(dir, Input.is_action_pressed("handbrake"), delta)
+		steer += sin(Time.get_ticks_msec() * 0.003) * 0.35 * f
+	car.drive(Input.get_action_strength("accelerate"), Input.get_action_strength("brake"), steer, Input.is_action_pressed("handbrake"), delta)
 	if mode != Mode.CAR:
 		return
 	body.global_position = car.global_position

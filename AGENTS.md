@@ -32,7 +32,7 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 | `scripts/data/missions.gd` | Story missions 2 to 8 as data; the step keys are documented at the top |
 | `scripts/settings.gd` | Player preferences (`user://settings.cfg`), separate from the save |
 | `scripts/data/mats.gd` | Shared material and mesh caches. Always go through these. |
-| `scripts/world/` | `city.gd` (ground, rivers, bridges, the Hill, navmesh, `places`, portals), `quarter_*.gd` and `confluence.gd` (the rest of the map), `seal.gd` (bridge barriers), `door.gd`, `interactable.gd`, `atmosphere.gd` |
+| `scripts/world/` | `city.gd` (ground, rivers, bridges, the Hill, navmesh, `places`, portals), `quarter_*.gd` and `confluence.gd` (the rest of the map), `seal.gd` (bridge barriers), `barricade.gd` (checkpoint barriers), `door.gd`, `interactable.gd`, `atmosphere.gd` |
 | `scripts/actors/` | `person.gd` (every body and its AI), `figure.gd` (looks, poses), `car.gd` |
 | `scripts/player/` | `player.gd` (the virus: infect, eject, dormancy, drive, shoot), `camera_rig.gd` |
 | `scripts/systems/` | `night_shift.gd` (mission 1), `story.gd` (missions 2 to 8, endings), `company.gd` (trace, Hunters, drones, Burners), `bargains.gd`, `population.gd` (spawns, Panic effects), `voice.gd` |
@@ -67,6 +67,9 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 - Traffic further than 130 m from the player is asleep; people further than 75 m tick at 10 Hz.
 - The Hunter must stay escapable: `_tick_hunt` paces it between the host's walk and sprint, it staggers after each blow, and Bite throws it off. The `hunter` test part plays the chase as a slow, walking or cornered player. A bot that plays perfectly proves nothing about fairness.
 - Colliders must be made with `City._solid()` or `_prop()`: they also feed the navmesh. There is no other bake input.
+- Cars and `Barricade`s are solid but **not** in the navmesh: they are in `Game.obstacles`, and `Person.steer_around()` walks people round them. Anything solid placed while the game runs must register there too, or people will walk into it forever. Bots in tests steer with the same function.
+- Thin uprights (lamps, stall poles) use `City._post()`. Anything lower than 1.3 m stops bodies but not sight.
+- People are soft to each other (`around_people()`), so nobody can be trapped by a crowd.
 - Everything moves on y = 0. No gravity, no slopes.
 - The camera yaw is locked and looks north-west, so **only south and east faces are ever visible**. Put signs there.
 - The basement is at x = -300, off the street map. Use `City.in_basement()`.
@@ -74,11 +77,13 @@ Do not use `--check-only --script` on game scripts: autoload names do not resolv
 - `Engine.time_scale` drops during ejection. Divide by it for anything that must run in real time.
 - Never save over the player's file from tests or tools: set `Game.save_path` or `Game.save_enabled`.
 - Any text naming a Graft's cost appears **after** the choice. The design forbids warning the player.
+- Driving is relative to the car: `accelerate`, `brake` (reverses once stopped), `steer_left`, `steer_right`, `handbrake`. R2 is also `fire`, so `Player._trigger_down` stops a shot when you get out with the gas held.
 - Input actions are defined in `Game._setup_input()`, not in Project Settings.
 - Target machine is an 8 GB M1 Air. Reuse materials, no new shadow-casting lights.
 
 ## Decisions the design left open
 
+- Driving has its own controls (gas, brake, steer), at the owner's request. This overrides the document's "same scheme on foot and in vehicles".
 - 3 Graft slots, 4 after Red Dawn. Touch 2 s, bite 1 s, coughing range 6 m. Grafts exist for named hosts only.
 - Dormancy: usually a rat. Above 25 Humanity there is a rising chance of a dog, cat or pigeon; above 80, rarely a dying human. It costs 3 to 16 hours.
 - Strains: Cough or Quiet Fever (30 Power), Blood or Long Fever (50), Echo or Predator (70).

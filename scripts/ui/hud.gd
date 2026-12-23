@@ -119,8 +119,8 @@ func _input(event: InputEvent) -> void:
 
 
 func glyph(action: String) -> String:
-	var pad := {"touch": "X", "bite": "B", "interact": "A", "heal": "Y", "sprint": "LB", "fire": "RT", "handbrake": "RB", "journal": "Back", "cough": "Up", "track": "Right"}
-	var key := {"touch": "Q", "bite": "F", "interact": "E", "heal": "H", "sprint": "Shift", "fire": "Mouse", "handbrake": "Space", "journal": "Tab", "cough": "C", "track": "T"}
+	var pad := {"touch": "X", "bite": "B", "interact": "A", "heal": "Y", "sprint": "LB", "fire": "RT", "handbrake": "RB", "accelerate": "RT", "brake": "LT", "journal": "Back", "cough": "Up", "track": "Right"}
+	var key := {"touch": "Q", "bite": "F", "interact": "E", "heal": "H", "sprint": "Shift", "fire": "Mouse", "handbrake": "Space", "accelerate": "W", "brake": "S", "journal": "Tab", "cough": "C", "track": "T"}
 	return "[%s]" % (pad if _pad else key)[action]
 
 
@@ -517,6 +517,8 @@ func _update_prompt(pl: Player, b: Person) -> void:
 	if pl.mode == Player.Mode.CAR:
 		if b.in_car and b.in_car.speed_abs() < 6.0:
 			parts.append("%s get out" % glyph("interact"))
+		parts.append("%s accelerate" % glyph("accelerate"))
+		parts.append("%s brake, reverse" % glyph("brake"))
 		parts.append("%s handbrake" % glyph("handbrake"))
 	elif pl.mode == Player.Mode.FOOT and pl.touch_t < 0.0 and pl.bite_t < 0.0:
 		if pl.hunter:
@@ -681,9 +683,9 @@ func _open_controls() -> void:
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 36)
 	v.add_child(g)
-	for r in [["", "Gamepad", "Keyboard"], ["Move / steer", "Left stick", "WASD"], ["Face / aim", "Right stick or LT", "Hold right mouse"],
+	for r in [["", "Gamepad", "Keyboard"], ["Move", "Left stick", "WASD"], ["Drive: accelerate", "RT / R2", "W"], ["Drive: brake, then reverse", "LT / L2", "S"], ["Drive: steer", "Left stick", "A and D"], ["Face / aim", "Right stick or LT", "Hold right mouse"],
 			["Touch (quiet, hold 2 s)", "X", "Q"], ["Bite (loud)", "B", "F"], ["Interact, enter or leave car", "A", "E"],
-			["Sprint (burns the host)", "LB", "Shift"], ["Handbrake", "RB", "Space"], ["Fire, if the host is armed", "RT", "Left mouse"],
+			["Sprint (burns the host)", "LB", "Shift"], ["Drive: handbrake", "RB", "Space"], ["Fire, if the host is armed", "RT", "Left mouse"],
 			["Heal, once unlocked", "Y", "H"], ["Cough, once unlocked", "D-pad up", "C"], ["Switch mission", "D-pad right", "T"], ["Journal", "Back", "Tab"], ["Pause", "Start", "Esc"]]:
 		for i in 3:
 			_label(g, 18, DIM if i == 0 or r[0] == "" else PAPER, 0).text = r[i]

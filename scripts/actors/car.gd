@@ -1,6 +1,6 @@
 class_name Car
 extends CharacterBody3D
-## Arcade car. The stick points where you want to go; the car turns to match.
+## Arcade car: gas, brake (then reverse), steering and a handbrake.
 ## Also drives itself around a loop when it is traffic.
 
 const TYPES := {
@@ -11,6 +11,10 @@ const TYPES := {
 	"ambulance": {"colors": ["d9dcd8"], "h": 1.25, "max": 17.0},
 }
 
+const REVERSE := 6.5
+const SIZE := Vector3(1.8, 1.4, 4.1)
+
+var half := Vector2(SIZE.x, SIZE.z) / 2.0   ## footprint, for people walking around it
 var kind := "sedan"
 var driver: Person = null       ## only ever the player's body
 var ai_loop: PackedVector3Array = []
@@ -26,9 +30,7 @@ var _ai_blocked := false
 var _engine: AudioStreamPlayer
 var _head_l: SpotLight3D
 var _bark_cd := 0.0
-var _reverse := false
-var _stuck := 0.0
-var _back_out := 0.0            ## seconds left of automatic reversing off an obstacle
+var _steer := 0.0
 var _tail_mat: StandardMaterial3D
 var _model: Node3D
 
@@ -42,7 +44,7 @@ func setup(kind_: String, seed_ := 0) -> void:
 	collision_mask = 1 | 4 | 8
 	var s := CollisionShape3D.new()
 	var b := BoxShape3D.new()
-	b.size = Vector3(1.8, 1.4, 4.1)
+	b.size = SIZE
 	s.shape = b
 	s.position.y = 0.8
 	add_child(s)
@@ -77,10 +79,12 @@ func setup(kind_: String, seed_ := 0) -> void:
 
 func _enter_tree() -> void:
 	Game.cars.append(self)
+	Game.obstacles.append(self)
 
 
 func _exit_tree() -> void:
 	Game.cars.erase(self)
+	Game.obstacles.erase(self)
 
 
 func speed_abs() -> float:
@@ -124,47 +128,39 @@ func _physics_process(delta: float) -> void:
 		speed = move_toward(speed, 0.0, delta * 7.0)
 		slide = slide.move_toward(Vector3.ZERO, delta * 7.0)
 		_apply(delta)
+		_shove_people()
 
 
-## Called by Player each physics frame while driving. `dir` is world space.
-func drive(dir: Vector3, handbrake: bool, delta: float) -> void:
+## Called by Player each physics frame while driving. `gas` and `brake` are 0 to 1,
+## `steer` is -1 (right) to 1 (left), all as seen from the driver's seat.
+func drive(gas: float, brake: float, steer: float, handbrake: bool, delta: float) -> void:
 	var top := _max * (1.15 if Game.has_graft("shortcuts") else 1.0)
-	var mag := minf(dir.length(), 1.0)
-	if mag > 0.15:
-		var want := atan2(-dir.x, -dir.z)
-		var diff := angle_difference(rotation.y, want)
-		# Pushing but not moving: back out, then try again.
-		_stuck = _stuck + delta if get_real_velocity().length() < 0.8 else 0.0
-		if _stuck > 0.45:
-			_stuck = 0.0
-			_back_out = 0.55
-		_back_out -= delta
-		if _back_out > 0.0:
-			_reverse = speed > -5.0 or _reverse
-		elif _reverse:
-			_reverse = absf(diff) > 1.2
-		else:
-			_reverse = absf(diff) > 2.2 and speed < 4.0
-		var goal := -6.0 * mag if _reverse else top * mag * (1.0 if absf(diff) < 1.0 else 0.45)
-		var rate := 9.0 if goal > speed else 16.0
-		speed = move_toward(speed, goal, delta * rate)
-		if _back_out > 0.0:
-			goal = -6.0
-			rate = 22.0
-		var turn := clampf(diff, -1.0, 1.0) * (2.9 if not handbrake else 4.2)
-		var authority := clampf(absf(speed) / 5.0, 0.3, 1.0)   # never zero: lets you pivot off a wall
-		var before := forward() * speed
-		rotation.y += turn * authority * delta
-		# Whatever the tyres could not redirect becomes a slide on the ice.
-		slide += (before - forward() * speed) * (0.75 if handbrake else 0.35)
+	if brake > 0.05:
+		if speed > 0.3:
+			speed = move_toward(speed, 0.0, delta * 22.0 * brake)
+		else:   # stopped: the brake becomes reverse
+			speed = move_toward(speed, -REVERSE * brake, delta * 8.0)
+	elif gas > 0.05:
+		var goal := top * gas
+		speed = move_toward(speed, goal, delta * (20.0 if speed < 0.0 else (9.0 if goal > speed else 5.0)))
 	else:
-		speed = move_toward(speed, 0.0, delta * 6.0)
+		speed = move_toward(speed, 0.0, delta * 5.0)
+	_steer = move_toward(_steer, clampf(steer, -1.0, 1.0), delta * 7.0)
+	# No turning on the spot; tight when slow, wide when fast; backwards in reverse.
+	var turn := lerpf(2.5, 1.7, clampf(absf(speed) / top, 0.0, 1.0)) * (1.5 if handbrake else 1.0)
+	var before := forward() * speed
+	rotation.y += _steer * turn * clampf(speed / 5.0, -1.0, 1.0) * delta
+	# Whatever the tyres could not redirect becomes a slide on the ice.
+	slide += (before - forward() * speed) * (0.75 if handbrake else 0.35)
 	if handbrake:
 		speed = move_toward(speed, 0.0, delta * 15.0)
 	var grip := 2.2 if handbrake else (7.5 if Game.has_graft("shortcuts") else 5.0)
 	slide = slide.lerp(Vector3.ZERO, minf(1.0, grip * delta))
 	_apply(delta)
 	_run_people_over()
+	_shove_people()
+	for i in [0, 2]:   # front wheels
+		_wheels[i].rotation.y = _steer * 0.45
 	if _engine:
 		if not _engine.playing:
 			_engine.play()
@@ -231,6 +227,26 @@ func _run_people_over() -> void:
 			speed *= 0.8
 
 
+## Anyone still standing where the car now is gets pushed out of the way. If a
+## wall is behind them, the car stops instead.
+func _shove_people() -> void:
+	if speed_abs() < 0.05:
+		return
+	var inv := global_transform.affine_inverse()
+	for p in Game.people:
+		if p.in_car or p.animal in ["rat", "pigeon"] or p.state in [Person.State.DEAD, Person.State.DOWN]:
+			continue
+		var l: Vector3 = inv * p.global_position
+		var dx := half.x + 0.32 - absf(l.x)
+		var dz := half.y + 0.32 - absf(l.z)
+		if dx <= 0.0 or dz <= 0.0:
+			continue
+		var out := Vector3(signf(l.x) * dx, 0, 0) if dx < dz else Vector3(0, 0, signf(l.z) * dz)
+		if not p.nudge(global_transform.basis * out):
+			speed = 0.0
+			slide = Vector3.ZERO
+
+
 func _drive_ai(delta: float) -> void:
 	var goal := ai_loop[ai_i]
 	var to := goal - global_position
@@ -252,6 +268,7 @@ func _drive_ai(delta: float) -> void:
 		speed = move_toward(speed, 3.5 if to.length() < 9.0 and bend > 0.5 else 8.0, delta * 5.0)
 	rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, delta * 3.2 * clampf(speed / 3.0, 0.0, 1.0)))
 	global_position += forward() * speed * delta
+	_shove_people()
 	for w in _wheels:
 		w.rotation.x -= speed * delta * 2.5
 

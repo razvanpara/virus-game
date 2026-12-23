@@ -78,6 +78,7 @@ static func build(c: City) -> void:
 	for x in range(-100, 100, 25):
 		c._light(o + Vector3(x, 4.6, 78), Color("ffb06a"), 3.0, 17)
 		Mats.add_box(c, o + Vector3(x, 2.3, 84), Vector3(0.16, 4.6, 0.16), Mats.solid(Color("2d2f31")))
+		c._post(o.x + x, o.z + 84)
 		Mats.add_box(c, o + Vector3(x, 4.6, 83.6), Vector3(0.4, 0.16, 0.9), Mats.glow(Color("ffb06a"), 4.0))
 		c._prop(o + Vector3(x + 8, 0, 84), Vector3(0.6, 0.7, 0.6), Color("c9a12f"))
 	for p in [[-60, 67], [-58, 68.4], [2, 78], [4.4, 78], [3.2, 70], [-20, 68], [44, 77], [60, 68], [-94, 76]]:

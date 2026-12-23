@@ -44,6 +44,7 @@ static func build(c: City) -> void:
 			Mats.add_box(c, p + Vector3(0, 2.5, -0.5), Vector3(5.2, 0.12, 2.8), Mats.solid(cloth[(i + k) % 4]))
 			for x in [-2.4, 2.4]:
 				Mats.add_box(c, p + Vector3(x, 1.25, -1.7), Vector3(0.08, 2.5, 0.08), Mats.solid(Color("2d2f31")))
+				c._post(p.x + x, p.z - 1.7)
 			Mats.add_box(c, p + Vector3(0, 1.0, 0), Vector3(3.6, 0.25, 0.9), Mats.solid(cloth[(i * 2 + k + 1) % 4]))
 	for p in [[-51, 22], [-29, 22], [-40, 34]]:
 		c._light(o + Vector3(p[0], 3.2, p[1]), Color("ffc27a"), 2.4, 12)
@@ -85,6 +86,7 @@ static func build(c: City) -> void:
 		Mats.add_box(c, o + Vector3(p[0], 2.2, p[1]), Vector3(4.6, 0.12, 4), Mats.solid(Color("4a6a78")))
 	c._light(o + Vector3(-97.5, 0.9, -45), Color("ff7a2a"), 3.0, 8)
 	Mats.add_box(c, o + Vector3(-97.5, 0.35, -45), Vector3(0.8, 0.7, 0.8), Mats.glow(Color("ff6a2a"), 1.8))
+	c._post(o.x - 97.5, o.z - 45, 0.4)
 	for z in [-37.5, 11.0]:
 		Mats.add_box(c, o + Vector3(-4, 3.8, z), Vector3(136, 0.5, 0.5), Mats.solid(Color("8a8f8c"), 0.5))
 	_apartment(c)

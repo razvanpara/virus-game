@@ -9,6 +9,8 @@ const VIEW_RANGE := 9.0
 const VIEW_HALF_ANGLE := 0.75   ## radians
 
 var id := ""                    ## key into Hosts.NAMED, or "" for strangers
+const CLEARANCE := 0.42         ## room left between a walking body and a car
+
 var profile := {}
 var is_animal := false
 var animal := ""                ## rat, cat, dog or pigeon
@@ -62,6 +64,11 @@ var _move_speed := 0.0
 var _stuck := 0.0
 var _lag := randf() * 0.1       ## staggered, so distant people do not all think at once
 var _bed := false
+var _detour := Vector3.INF      ## corner of a car or barricade being walked around
+var _detour_goal := Vector3.INF
+var _detour_frame := 0
+var _around: Array[Person] = []
+var _around_frame := 0
 
 static var _cone_mesh: ArrayMesh
 
@@ -86,7 +93,7 @@ func setup(profile_: Dictionary, id_ := "") -> void:
 	vitality = vitality_max
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 2
-	collision_mask = {"rat": 1, "pigeon": 0}.get(animal, 1 | 8)   # rats slip under doors, pigeons fly over
+	collision_mask = {"rat": 1, "pigeon": 0}.get(animal, 1 | 4 | 8)   # rats slip under doors and cars, pigeons fly over
 	_shape = CollisionShape3D.new()
 	var cap := CylinderShape3D.new()
 	cap.radius = {"rat": 0.16, "pigeon": 0.16, "cat": 0.2, "dog": 0.3}.get(animal, 0.32)
@@ -419,6 +426,7 @@ func _physics_process(delta: float) -> void:
 		figure.pose = Figure.Pose.GRABBED
 	if near:
 		if velocity.length_squared() > 0.001:
+			velocity = around_people(velocity)
 			move_and_slide()
 			position.y = 0.0
 		_anim_speed = lerpf(_anim_speed, velocity.length(), 0.25)
@@ -430,32 +438,39 @@ func _physics_process(delta: float) -> void:
 
 func _go(target: Vector3, speed: float, delta: float, direct := false) -> bool:
 	## Walks towards target along the navmesh. True on arrival.
-	var to := target - global_position
+	var near := global_position.distance_squared_to(Game.player.focus_position()) < 70.0 * 70.0
+	var spot := beside_obstacles(target) if near else target
+	var to := spot - global_position
 	to.y = 0
 	if to.length() < 0.35:
 		velocity = Vector3.ZERO
 		return true
-	var dir := to.normalized()
+	var at := spot
 	if not direct:
 		_repath -= delta
 		if _path_goal.distance_to(target) > 0.8 or (_path.is_empty() and _repath <= 0.0):
-			_path = Game.city.path(global_position, target)
+			_path = Game.city.path(global_position, spot)
 			_path_i = 0
 			_path_goal = target
 			_repath = 0.5
-		while _path_i < _path.size() and Vector2(_path[_path_i].x - global_position.x, _path[_path_i].z - global_position.z).length() < 0.4:
+		while _path_i < _path.size():
+			at = beside_obstacles(_path[_path_i]) if near else _path[_path_i]
+			if Vector2(at.x - global_position.x, at.z - global_position.z).length() >= 0.4:
+				break
 			_path_i += 1
+			at = spot
 		if _path_i < _path.size():
-			dir = _path[_path_i] - global_position
-			dir.y = 0
-			dir = dir.normalized()
+			pass
 		elif to.length() > 1.6:
 			_path = PackedVector3Array()
+	var dir := (steer_around(at) if near else at) - global_position
+	dir.y = 0
+	dir = dir.normalized()
 	velocity = dir * speed
 	_move_speed = speed
 	turn_to(dir, delta)
 	# Unstick: if physics is not letting us through, ask for a fresh path.
-	if get_real_velocity().length() < speed * 0.2 and global_position.distance_squared_to(Game.player.focus_position()) < 70.0 * 70.0:
+	if get_real_velocity().length() < speed * 0.2 and near:
 		_stuck += delta
 		if _stuck > 1.2:
 			_stuck = 0.0
@@ -466,6 +481,161 @@ func _go(target: Vector3, speed: float, delta: float, direct := false) -> bool:
 	else:
 		_stuck = 0.0
 	return false
+
+
+## ------------------------------------------------------ cars and other people
+
+## Obstacles that can be walked around: near, and not driving past.
+func _obstacles_near() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	if animal in ["rat", "pigeon"]:
+		return out
+	for o in Game.obstacles:
+		if o.global_position.distance_squared_to(global_position) < 100.0 and o.speed_abs() < 0.5:
+			out.append(o)
+	return out
+
+
+## `pos`, or the closest place to stand if a car or barricade is parked on it.
+func beside_obstacles(pos: Vector3) -> Vector3:
+	for o in _obstacles_near():
+		var l: Vector3 = o.global_transform.affine_inverse() * pos
+		var h: Vector2 = o.half + Vector2.ONE * CLEARANCE
+		if absf(l.x) < h.x and absf(l.z) < h.y:
+			var e := _to_edge(Vector2(l.x, l.z), h)
+			pos = o.global_transform * Vector3(e.x, l.y, e.y)
+	return pos
+
+
+## Where to head for on the way to `goal`: the goal itself, or a corner of
+## whatever is parked in between.
+func steer_around(goal: Vector3) -> Vector3:
+	var frame := Engine.get_physics_frames()
+	if _detour != Vector3.INF and frame < _detour_frame and _detour_goal.distance_squared_to(goal) < 0.25 and Vector2(_detour.x - global_position.x, _detour.z - global_position.z).length() > 0.15:
+		return _detour
+	_detour = Vector3.INF
+	var near := _obstacles_near()
+	var first: Node3D = null
+	var fd := INF
+	for o in near:
+		var inv: Transform3D = o.global_transform.affine_inverse()
+		var a: Vector3 = inv * global_position
+		var b: Vector3 = inv * goal
+		var h: Vector2 = o.half + Vector2.ONE * CLEARANCE
+		var d := Vector2(a.x, a.z).length()
+		if d < fd and _crosses(_to_edge(Vector2(a.x, a.z), h), Vector2(b.x, b.z), h):
+			fd = d
+			first = o
+	if first == null:
+		return goal
+	var inv2 := first.global_transform.affine_inverse()
+	var la := inv2 * global_position
+	var lb := inv2 * goal
+	var h2: Vector2 = first.half + Vector2.ONE * CLEARANCE
+	var from := _to_edge(Vector2(la.x, la.z), h2)
+	var to := Vector2(lb.x, lb.z)
+	var k := h2 + Vector2.ONE * 0.06
+	var corners := [Vector2(-k.x, -k.y), Vector2(k.x, -k.y), Vector2(k.x, k.y), Vector2(-k.x, k.y)]
+	# Close to a corner counts as standing on it. Otherwise it is neither reached
+	# nor worth walking to, and people turn back for the far side.
+	for c in corners:
+		if from.distance_to(c) < 0.2:
+			from = c
+			if not _crosses(from, to, h2):
+				return goal
+			break
+	var best := INF
+	for i in 4:
+		var c: Vector2 = corners[i]
+		if from.distance_to(c) < 0.15 or _crosses(from, c, h2):
+			continue
+		var cost := from.distance_to(c)
+		if not _crosses(c, to, h2):
+			cost += c.distance_to(to)
+		else:
+			var l: Vector2 = corners[(i + 3) % 4]
+			var r: Vector2 = corners[(i + 1) % 4]
+			cost += minf(c.distance_to(l) + l.distance_to(to), c.distance_to(r) + r.distance_to(to))
+		if cost >= best:
+			continue
+		var w: Vector3 = first.global_transform * Vector3(c.x, 0, c.y)
+		w.y = 0
+		if Game.city.snap(w).distance_to(w) > 0.3 or beside_obstacles(w).distance_to(w) > 0.05:
+			continue   # a wall or another car is in the way on that side
+		best = cost
+		_detour = w
+	if _detour == Vector3.INF:
+		return goal
+	_detour_goal = goal
+	_detour_frame = frame + 10
+	return _detour
+
+
+## Closest point on the rectangle's edge if `p` is inside it, else `p`.
+static func _to_edge(p: Vector2, h: Vector2) -> Vector2:
+	var dx := h.x - absf(p.x)
+	var dy := h.y - absf(p.y)
+	if dx <= 0.0 or dy <= 0.0:
+		return p
+	if dx < dy:
+		return Vector2(h.x if p.x >= 0.0 else -h.x, p.y)
+	return Vector2(p.x, h.y if p.y >= 0.0 else -h.y)
+
+
+## Does the line a-b pass through a rectangle of half size `h` at the origin?
+static func _crosses(a: Vector2, b: Vector2, h: Vector2) -> bool:
+	var lo := 0.0
+	var hi := 1.0
+	var d := b - a
+	for i in 2:
+		var e := h[i] - 0.03
+		if absf(d[i]) < 0.0001:
+			if absf(a[i]) >= e:
+				return false
+			continue
+		var t1 := (-e - a[i]) / d[i]
+		var t2 := (e - a[i]) / d[i]
+		lo = maxf(lo, minf(t1, t2))
+		hi = minf(hi, maxf(t1, t2))
+	return hi - lo > 0.001
+
+
+## Bends a velocity around people standing in the way. Soft on purpose: you can
+## squeeze past anybody, so a crowd in a doorway never traps you.
+func around_people(v: Vector3) -> Vector3:
+	if is_animal or is_hunter:
+		return v
+	var frame := Engine.get_physics_frames()
+	if frame >= _around_frame:
+		_around_frame = frame + 10
+		_around.clear()
+		for p in Game.people:
+			if p != self and not p.is_animal and not p.is_hunter and p.global_position.distance_squared_to(global_position) < 6.25:
+				_around.append(p)
+	for p in _around:
+		if not is_instance_valid(p) or p.in_car or p.act == "sleep" or p.state in [State.DEAD, State.DOWN, State.HELD]:
+			continue
+		var d := p.global_position - global_position
+		d.y = 0
+		var dist := d.length()
+		if dist > 0.8 or dist < 0.01:
+			continue
+		var n := d / dist
+		var into := v.dot(n)
+		if into > 0.0:
+			var k := clampf((0.8 - dist) / 0.25, 0.0, 1.0)
+			v += (n.rotated(Vector3.UP, -PI / 2) * 0.5 - n * 0.85) * into * k   # keep right
+	return v
+
+
+## Pushed by a car. False if there was no room to give way.
+func nudge(by: Vector3) -> bool:
+	var mask := collision_mask
+	collision_mask = mask & ~4
+	var hit := move_and_collide(by)
+	collision_mask = mask
+	position.y = 0.0
+	return hit == null or hit.get_remainder().length() < 0.05
 
 
 func _tick_routine(delta: float) -> void:

@@ -27,6 +27,7 @@ static func build(c: City) -> void:
 	for x in [-64, -56]:
 		var ch := Mats.add_box(c, o + Vector3(x, 17, -52.5), Vector3(3, 34, 3), Mats.solid(Color("5a3b32")))
 		ch.rotation.y = 0.4
+		c._solid(o.x + x - 1.7, o.z - 54.2, o.x + x + 1.7, o.z - 50.8)
 	# Cold Store
 	c._enterable(o.x + 12, o.z - 50, o.x + 48, o.z - 20, 11, Color("7f8d92"), {"s": [[o.x + 30, 2.6]]}, Color("a9b9c0"), 0.02)
 	c._door(o + Vector3(30, 0, -20), 2.6, true, ["cold", "police"], "Cold Store: smugglers and guards only")
@@ -38,6 +39,7 @@ static func build(c: City) -> void:
 	c._prop(o + Vector3(44, 0, -47.5), Vector3(2.4, 0.5, 4), Color("5c6468"))
 	for i in 5:
 		Mats.add_box(c, o + Vector3(38, 0.65, -49 + i * 1.6), Vector3(0.12, 1.3, 0.12), Mats.solid(Color("2c3336")))
+	c._solid(o.x + 37.94, o.z - 49.1, o.x + 38.06, o.z - 42.5, 1.2)   # cell bars
 	c._light(o + Vector3(30, 3.4, -28), Color("bfe8ff"), 2.4, 15)
 	c._light(o + Vector3(22, 3, -43), Color("9fd8f0"), 1.8, 10)
 	c._light(o + Vector3(42, 3, -43), Color("ff5a4a"), 2.0, 9)

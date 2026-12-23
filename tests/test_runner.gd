@@ -135,13 +135,46 @@ func _walk(goal: Vector3, near := 1.0, max_s := 60.0, run := false, straight := 
 				i += 1
 			if i < path.size():
 				aim = path[i]
-		var d := aim - pl.focus_position()
+		var d := pl.body.steer_around(pl.body.beside_obstacles(aim)) - pl.focus_position()
 		d.y = 0
 		pl.bot_move = d.normalized() * (2.0 if run else gas)
 		await get_tree().physics_frame
 	pl.bot_move = Vector3.ZERO
 	print("    stopped at %s, wanted %s" % [pl.focus_position(), goal])
 	return false
+
+
+## Drive there with the same three inputs a player has.
+func _drive(goal: Vector3, near: float, max_s: float, gas := 1.0) -> bool:
+	var pl := Game.player
+	var back := 0
+	var still := 0
+	var there := false
+	for f in int(max_s * 60):
+		var car := pl.body.in_car
+		var d := goal - pl.focus_position()
+		d.y = 0
+		there = d.length() < near
+		if car == null or there:
+			break
+		var off := angle_difference(car.rotation.y, atan2(-d.x, -d.z))
+		still = still + 1 if back == 0 and absf(car.speed) < 0.4 else 0
+		if still > 30:   # against something: reverse out
+			back = 70
+			still = 0
+		back = maxi(0, back - 1)
+		var steer := clampf(off * 2.0, -1.0, 1.0) * (-1.0 if back > 0 else 1.0)
+		Input.action_press("steer_left", maxf(0.0, steer))
+		Input.action_press("steer_right", maxf(0.0, -steer))
+		var slow := absf(off) > 0.6 and car.speed > 6.0
+		Input.action_press("accelerate", gas if back == 0 and not slow else 0.0)
+		Input.action_press("brake", 1.0 if back > 0 or slow else 0.0)
+		await get_tree().physics_frame
+	for a in ["steer_left", "steer_right", "accelerate", "brake"]:
+		Input.action_release(a)
+	if not there:
+		print("    drove to %s, wanted %s" % [pl.focus_position(), goal])
+	return there
 
 
 ## Put the player in a fresh stranger or a given named host, somewhere quiet.
@@ -242,11 +275,11 @@ func _test_night_shift() -> void:
 	await _frames(8)
 	pl.interact()
 	check(pl.mode == Player.Mode.CAR, "takes a car")
-	for p in [Vector3(-41, 0, -14.5), Vector3(-40, 0, 2)]:
-		await _walk(p, 3.0, 15, false, true, 0.6)
+	for p in [Vector3(-40.5, 0, -14.5), Vector3(-40, 0, -8), Vector3(-39, 0, 2)]:   # line up with the gate, then through
+		await _drive(p, 2.5, 15, 0.45)
 	check(await _until(func(): return ns.step == NightShift.Step.PETROL, 5), "breaks out through the gate")
 	for p in [Vector3(-10, 0, 2.5), Vector3(36, 0, 3), Vector3(45, 0, 11.5)]:
-		await _walk(p, 4.0, 30, false, true)
+		await _drive(p, 4.0, 30)
 	check(await _until(func(): return ns.step == NightShift.Step.NEW_HOST, 8), "coughs at the petrol station")
 	check(Game.panic_level == 1, "Panic reaches Rumors")
 	pl.exit_car()
@@ -399,22 +432,75 @@ func _test_cars_and_panic() -> void:
 	var car := Game.population.spawn_car("sedan", Vector3(3, 0, 60), 0)
 	await _frames(12)
 	pl.enter_car(car)
-	pl.bot_move = Vector3(0, 0, -1)
+	_hold(KEY_W, true)
 	await _frames(150)
-	check(car.global_position.z < 42 and car.speed > 9, "car drives where the stick points")
-	pl.bot_move = Vector3(1, 0, 0)
-	check(await _until(func(): return car.forward().x > 0.8, 1.0), "and turns towards it within a second")
-	# Nose-first into a wall: it must free itself, not grind.
+	check(car.global_position.z < 42 and car.speed > 9, "W accelerates along the nose")
+	var yaw := car.rotation.y
+	_hold(KEY_A, true)
+	await _frames(20)
+	check(angle_difference(yaw, car.rotation.y) > 0.2, "A turns left")
+	_hold(KEY_A, false)
+	_hold(KEY_D, true)
+	yaw = car.rotation.y
+	await _frames(40)
+	check(angle_difference(yaw, car.rotation.y) < -0.2, "D turns right")
+	_hold(KEY_D, false)
+	_hold(KEY_W, false)
+	car.global_position = Vector3(3, 0, 40)
+	car.rotation.y = 0.0
+	car.speed = 12.0
+	_hold(KEY_S, true)
+	await _frames(36)
+	check(absf(car.speed) < 2.0, "S brakes to a stop (%.1f)" % car.speed)
+	await _frames(60)
+	check(car.speed < -3.0, "and then reverses")
+	_hold(KEY_S, false)
+	car.speed = 0.0
+	_axis(JOY_AXIS_LEFT_X, -1.0)
+	yaw = car.rotation.y
+	await _frames(30)
+	check(absf(angle_difference(yaw, car.rotation.y)) < 0.02, "a parked car does not spin on the spot")
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _frames(60)
+	check(car.speed > 5.0 and angle_difference(yaw, car.rotation.y) > 0.3, "R2 accelerates and the left stick steers")
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_axis(JOY_AXIS_LEFT_X, 0.0)
+	_axis(JOY_AXIS_LEFT_Y, -1.0)
+	car.speed = 0.0
+	await _frames(20)
+	check(absf(car.speed) < 0.1, "pushing the stick up does nothing in a car")
+	_axis(JOY_AXIS_LEFT_Y, 0.0)
+	car.speed = 10.0
+	_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _frames(25)
+	check(car.speed < 2.0, "L2 brakes")
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	# Nose-first into a wall: reversing must get it out.
 	car.global_position = Vector3(6, 0, 22)
 	car.rotation.y = -PI / 2
-	pl.bot_move = Vector3(1, 0, 0.35).normalized()
-	check(await _until(func(): return car.global_position.z > 33, 8), "a car pinned on a wall works itself loose")
-	pl.bot_move = Vector3.ZERO
+	car.speed = 0.0
+	car.slide = Vector3.ZERO
+	_hold(KEY_W, true)
+	await _frames(90)
+	_hold(KEY_W, false)
+	var nose := car.global_position.x
+	_hold(KEY_S, true)
+	await _frames(90)
+	_hold(KEY_S, false)
+	check(car.global_position.x < nose - 2.0, "a car nosed into a wall can back out")
+	car.global_position = Vector3(3, 0, 50)
+	car.rotation.y = 0.0
+	car.speed = 0.0
+	car.slide = Vector3.ZERO
+	_hold(KEY_W, true)
+	await _frames(100)
+	_hold(KEY_W, false)
 	var flat := Game.camera.pitch
 	check(flat > 1.0, "camera tilts towards top-down while driving")
 	await _until(func(): return car.speed_abs() < 1, 6)
 	pl.exit_car()
 	check(pl.mode == Player.Mode.FOOT and s.visible, "gets out")
+	await _test_collisions(s, car)
 	Game.set_panic(35)
 	check(Game.panic_level == 2, "Panic 2: Caution")
 	Game.set_panic(45)
@@ -429,6 +515,116 @@ func _test_cars_and_panic() -> void:
 	Game.set_panic(10)
 	await _frames(3)
 	check(Game.population.checkpoints.is_empty(), "checkpoints come down again")
+
+
+func _hold(k: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _axis(a: JoyAxis, v: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = a
+	e.axis_value = v
+	Input.parse_input_event(e)
+
+
+## How far a body's centre is inside a car's outline (0 = clear of it).
+func _overlap(p: Person, car: Car) -> float:
+	var l: Vector3 = car.global_transform.affine_inverse() * p.global_position
+	return maxf(0.0, minf(car.half.x + 0.3 - absf(l.x), car.half.y + 0.3 - absf(l.z)))
+
+
+func _test_collisions(s: Person, car: Car) -> void:
+	var pl := Game.player
+	car.global_position = Vector3(6.5, 0, 40)
+	car.rotation.y = 0.0
+	car.speed = 0.0
+	car.slide = Vector3.ZERO
+	# The player walks straight into the side of a parked car.
+	s.global_position = Vector3(3.5, 0, 40)
+	pl.bot_move = Vector3(1, 0, 0)
+	var worst := 0.0
+	for i in 90:
+		await get_tree().physics_frame
+		worst = maxf(worst, _overlap(s, car))
+	check(worst < 0.1, "the player cannot walk through a car (%.2f)" % worst)
+	pl.bot_move = Vector3.ZERO
+	s.global_position = Vector3(-3, 0, 48)
+	# Pedestrians whose line runs through it, and one whose goal is under it.
+	var w := Game.population.spawn_stranger(Vector3(6.5, 0, 46))
+	for case in [[Vector3(6.5, 0, 34), 0.7, "a pedestrian walks around a parked car"], [Vector3(6.5, 0, 40), 2.9, "and stops beside one parked on their spot"]]:
+		w.lure(case[0])
+		worst = 0.0
+		for i in 60 * 12:
+			await get_tree().physics_frame
+			worst = maxf(worst, _overlap(w, car))
+			if w.state != Person.State.LURED:
+				break
+		check(w.state != Person.State.LURED and w.global_position.distance_to(case[0]) < case[1] and worst < 0.1, "%s (%.2f)" % [case[2], worst])
+	s.vitality = s.vitality_max   # this part takes a minute
+	# From every angle and at every pace: nobody may dither at a corner.
+	var slow := 0
+	for k in 10:
+		var pace: float = [1.4, 2.4, 3.3, 4.9, 5.9][k % 5]
+		_calm()   # standing still this long brings Meridian
+		w.set_state(Person.State.HELD)   # we move the legs ourselves
+		w.global_position = Vector3(6.5 - 1.6 + k * 0.35, 0, 44.5)
+		w._path_goal = Vector3.INF
+		var done := false
+		for i in int(60 * (4.0 + 9.0 / pace)):
+			await get_tree().physics_frame
+			if pl.body != s or pl.mode != Player.Mode.FOOT:
+				print("    lost the body: mode %d health %.0f trace %.0f near: %s" % [pl.mode, s.health, Game.trace, Game.people.filter(func(q): return q != s and q.global_position.distance_to(s.global_position) < 20.0 and (q.is_hunter or q.is_cop or q.is_burner)).map(func(q): return "%s hunter=%s cop=%s d=%.1f" % [q.display_name(), q.is_hunter, q.is_cop, q.global_position.distance_to(s.global_position)])])
+				check(false, "nothing interrupts the test")
+				return
+			s.wanted = 0.0   # the police are next door, and we did crash
+			done = w._go(Vector3(6.5, 0, 40) if k < 5 else Vector3(6.4, 0, 35.5), pace, 1.0 / 60.0)
+			if done:
+				break
+		if not done:
+			slow += 1
+			print("    offset %d at %.1f m/s ended at %s" % [k, pace, w.global_position])
+	check(slow == 0, "nobody dithers at the corners of a car")
+	check(pl.body == s and pl.mode == Player.Mode.FOOT, "the test body is still ours")
+	s.vitality = s.vitality_max
+	w.set_state(Person.State.ROUTINE)
+	# A car creeping into somebody pushes them; it does not pass through.
+	w.pinned = true
+	w.act = "idle"
+	w.global_position = Vector3(3, 0, 44)
+	car.global_position = Vector3(3, 0, 48)
+	car.rotation.y = 0.0
+	s.global_position = Vector3(1, 0, 48)
+	pl.enter_car(car)
+	Input.action_press("accelerate", 0.2)
+	worst = 0.0
+	for i in 90:
+		await get_tree().physics_frame
+		if w.state == Person.State.ROUTINE:
+			worst = maxf(worst, _overlap(w, car))
+	Input.action_release("accelerate")
+	check(worst < 0.15 and car.global_position.z < 46.0, "a creeping car pushes people aside (%.2f)" % worst)
+	car.speed = 0.0
+	pl.exit_car()
+	check(_overlap(s, car) < 0.05, "you get out beside the car, not in it")
+	# People do not walk through each other, but can always squeeze past.
+	w.global_position = Vector3(3, 0, 36)
+	w._post = w.global_position
+	s.global_position = Vector3(3, 0, 39)
+	pl.bot_move = Vector3(0, 0, -1)
+	var closest := INF
+	for i in 120:
+		await get_tree().physics_frame
+		closest = minf(closest, s.global_position.distance_to(w.global_position))
+	pl.bot_move = Vector3.ZERO
+	check(closest > 0.4 and s.global_position.z < 34.5, "people slip past each other instead of overlapping (%.2f)" % closest)
+	w.queue_free()
+	car.global_position = Vector3(3, 0, 60)
+	s.global_position = Vector3(-20, 0, 90)   # out of every checkpoint
+	await _frames(3)
 
 
 func _test_save() -> void:
@@ -468,9 +664,9 @@ func _test_interface() -> void:
 	await _frames(120)
 	var pl := Game.player
 	var from := pl.body.global_position
-	_key(KEY_S, true)
+	_hold(KEY_S, true)
 	await _frames(20)
-	_key(KEY_S, false)
+	_hold(KEY_S, false)
 	check(pl.body.global_position.distance_to(from) > 0.5, "WASD moves the rat")
 	await _tap(KEY_ESCAPE)
 	check(get_tree().paused, "Esc pauses")
@@ -547,7 +743,7 @@ func _chase(who: String, delay: float, run: bool, fight: bool) -> Dictionary:
 			path = Game.city.path(p.global_position, goal)
 		while path.size() > 1 and Vector2(path[0].x - p.global_position.x, path[0].z - p.global_position.z).length() < 0.4:
 			path.remove_at(0)
-		var d := path[0] - p.global_position
+		var d := p.steer_around(p.beside_obstacles(path[0])) - p.global_position
 		d.y = 0
 		pl.bot_move = d.normalized() * (2.0 if run else 1.0)
 		if fight and f % 20 == 0:
@@ -946,7 +1142,7 @@ func _flee(id: String, step: int, from: String, goals: Array) -> float:
 				path = Game.city.path(s.global_position, goal)
 			while path.size() > 1 and Vector2(path[0].x - s.global_position.x, path[0].z - s.global_position.z).length() < 0.4:
 				path.remove_at(0)
-			var d := path[0] - s.global_position
+			var d := s.steer_around(s.beside_obstacles(path[0])) - s.global_position
 			d.y = 0
 			pl.bot_move = d.normalized() * 2.0
 			near = near + 1 if pl.hunter else 0

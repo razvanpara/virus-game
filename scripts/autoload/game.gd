@@ -29,6 +29,7 @@ var story: Story
 
 var people: Array[Person] = []
 var cars: Array[Car] = []
+var obstacles: Array[Node3D] = []   ## cars and barricades: solid, but not in the navmesh
 var interactables: Array[Interactable] = []
 
 var humanity := 60.0
@@ -83,6 +84,7 @@ func reset() -> void:
 	running = false
 	people.clear()
 	cars.clear()
+	obstacles.clear()
 	interactables.clear()
 
 
@@ -312,6 +314,10 @@ func _setup_input() -> void:
 	_action("bite", [KEY_F], [JOY_BUTTON_B])
 	_action("interact", [KEY_E], [JOY_BUTTON_A])
 	_action("sprint", [KEY_SHIFT], [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_STICK])
+	_action("steer_left", [KEY_A, KEY_LEFT], [], [[JOY_AXIS_LEFT_X, -1.0]])
+	_action("steer_right", [KEY_D, KEY_RIGHT], [], [[JOY_AXIS_LEFT_X, 1.0]])
+	_action("accelerate", [KEY_W, KEY_UP], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
+	_action("brake", [KEY_S, KEY_DOWN], [], [[JOY_AXIS_TRIGGER_LEFT, 1.0]])
 	_action("handbrake", [KEY_SPACE], [JOY_BUTTON_RIGHT_SHOULDER])
 	_action("fire", [], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], [MOUSE_BUTTON_LEFT])
 	_action("aim", [], [], [[JOY_AXIS_TRIGGER_LEFT, 1.0]], [MOUSE_BUTTON_RIGHT])

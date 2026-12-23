@@ -240,6 +240,10 @@ func _raise_checkpoints() -> void:
 		for k in [-1, 1]:
 			var bar := Mats.add_box(n, across * 5.9 * k + Vector3(0, 0.6, 0), Vector3(0.5, 1.1, 0.5) + across * 1.4, Mats.solid(Color("d9d3c4")))
 			Mats.add_box(bar, Vector3(0, 0.15, 0), Vector3(0.54, 0.25, 0.54) + across * 1.4, Mats.solid(Color("c8402f")))
+			var wall := Barricade.new()
+			wall.setup(Vector3(0.5, 1.1, 0.5) + across * 1.4)
+			wall.position = across * 5.9 * k
+			n.add_child(wall)
 			Mats.add_box(n, across * 5.9 * k + Vector3(0, 1.35, 0), Vector3(0.2, 0.2, 0.2), Mats.glow(Color("ff4a30"), 4.0))
 			var c := spawn(Hosts.soldier(rng) if Game.panic_level >= 5 else Hosts.cop(rng), Game.city.snap(site + across * 4.3 * k))
 			c.pinned = true
@@ -247,6 +251,9 @@ func _raise_checkpoints() -> void:
 			c._post = c.global_position
 			_checkpoint_cops.append(c)
 		Mats.add_box(n, Vector3(0, 0.45, 0), Vector3(0.6, 0.9, 0.6), Mats.solid(Color("d9d3c4")))
+		var post := Barricade.new()
+		post.setup(Vector3(0.6, 0.9, 0.6))
+		n.add_child(post)
 		var sign_ := Label3D.new()
 		sign_.text = "HEALTH CHECK"
 		sign_.font_size = 44
