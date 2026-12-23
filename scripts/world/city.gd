@@ -1,0 +1,663 @@
+class_name City
+extends Node3D
+## Builds the Hill quarter and the Meridian basement from code: geometry,
+## colliders, the navigation mesh, doors, lamps and the named places every
+## other system refers to. +X is east, +Z is south, one unit is one metre.
+
+const BOUNDS := Rect2(-114, -102, 221, 204)
+const BASE := Vector3(-300, 0, 0)     ## the basement lives far off the street map
+const WALL_LOW := 1.35                ## height of the cutaway walls inside buildings
+const WALK_X := [-86.5, -73.5, -6.5, 6.5, 73.5, 86.5]
+const WALK_Z := [-76.5, -63.5, -6.5, 6.5, 63.5, 76.5]
+
+var places := {}
+var buildings: Array[Dictionary] = []  ## {rect, height, meshes, inside}
+var doors: Array[Door] = []
+var grates: Array[Vector3] = []
+var lamps: Array[OmniLight3D] = []
+var checkpoint_sites: Array[Vector3] = [Vector3(0, 0, -38), Vector3(42, 0, 0), Vector3(0, 0, 38)]
+var gate_boom: Node3D
+var gate_broken := false
+var lab_door: Door
+
+var _world: StaticBody3D
+var _source := NavigationMeshSourceGeometryData3D.new()
+var _region: NavigationRegion3D
+var _rng := RandomNumberGenerator.new()
+var _los := PhysicsRayQueryParameters3D.new()
+
+
+func build() -> void:
+	_rng.seed = 31
+	Game.city = self
+	_world = StaticBody3D.new()
+	_world.collision_layer = 1
+	_world.collision_mask = 0
+	add_child(_world)
+	_los.collision_mask = 1 | 8
+	_ground()
+	_campus()
+	_hospital()
+	_southwest()
+	_southeast()
+	_outskirts()
+	_basement()
+	_street_furniture()
+	_define_places()
+	_bake()
+
+
+## ------------------------------------------------------------------ queries
+
+func clear_line(a: Vector3, b: Vector3) -> bool:
+	_los.from = Vector3(a.x, 1.3, a.z)
+	_los.to = Vector3(b.x, 1.3, b.z)
+	if _los.from.distance_squared_to(_los.to) < 0.01:
+		return true
+	return get_world_3d().direct_space_state.intersect_ray(_los).is_empty()
+
+
+func path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	return NavigationServer3D.map_get_path(get_world_3d().navigation_map, from, to, true)
+
+
+func snap(pos: Vector3) -> Vector3:
+	var p := NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, pos)
+	return Vector3(p.x, 0, p.z)
+
+
+func in_basement(pos: Vector3) -> bool:
+	return pos.x < -200.0
+
+
+func inside_building(pos: Vector3) -> bool:
+	for b in buildings:
+		if b.inside and b.rect.has_point(Vector2(pos.x, pos.z)):
+			return true
+	return in_basement(pos)
+
+
+func on_campus(pos: Vector3) -> bool:
+	return pos.x > -72 and pos.x < -8 and pos.z > -62 and pos.z < -8.5
+
+
+func walk_node(i: int, j: int) -> Vector3:
+	return Vector3(WALK_X[i], 0, WALK_Z[j])
+
+
+## ------------------------------------------------------------- build helpers
+
+func _solid(x1: float, z1: float, x2: float, z2: float, h := 3.0) -> void:
+	var c := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(absf(x2 - x1), h, absf(z2 - z1))
+	c.shape = b
+	c.position = Vector3((x1 + x2) / 2, h / 2, (z1 + z2) / 2)
+	_world.add_child(c)
+	# Anything thinner than two navmesh cells could slip between cell centres.
+	var px := maxf(0.0, 0.52 - absf(x2 - x1)) / 2.0
+	var pz := maxf(0.0, 0.52 - absf(z2 - z1)) / 2.0
+	var ax := minf(x1, x2) - px
+	var bx := maxf(x1, x2) + px
+	var az := minf(z1, z2) - pz
+	var bz := maxf(z1, z2) + pz
+	_source.add_projected_obstruction(PackedVector3Array([
+		Vector3(ax, 0, az), Vector3(bx, 0, az), Vector3(bx, 0, bz), Vector3(ax, 0, bz)]), -0.5, 3.0, false)
+
+
+func _slab(x1: float, z1: float, x2: float, z2: float, y: float, mat: Material) -> MeshInstance3D:
+	var m := Mats.add_box(self, Vector3((x1 + x2) / 2, y - 0.05, (z1 + z2) / 2), Vector3(absf(x2 - x1), 0.1, absf(z2 - z1)), mat)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return m
+
+
+func _prop(pos: Vector3, size: Vector3, c: Color, collide := true) -> MeshInstance3D:
+	var m := Mats.add_box(self, pos + Vector3(0, size.y / 2, 0), size, Mats.solid(c))
+	if collide:
+		_solid(pos.x - size.x / 2, pos.z - size.z / 2, pos.x + size.x / 2, pos.z + size.z / 2, size.y)   # low props do not block sight
+	return m
+
+
+func _block(x1: float, z1: float, x2: float, z2: float, h: float, c: Color, lit := 0.3) -> void:
+	var m := Mats.add_box(self, Vector3((x1 + x2) / 2, h / 2, (z1 + z2) / 2), Vector3(x2 - x1, h, z2 - z1), Mats.facade(c, true, lit))
+	_solid(x1, z1, x2, z2)
+	buildings.append({"rect": Rect2(x1, z1, x2 - x1, z2 - z1), "height": h, "meshes": [m], "inside": false, "stump": true, "fade": 1.0})
+	m.set_instance_shader_parameter("stump", 1.1)
+
+
+## Splits a wall into solid pieces around `gaps` ([centre, width] along the wall).
+func _segments(a: float, b: float, gaps: Array) -> Array:
+	var out := []
+	var at := a
+	var sorted := gaps.duplicate()
+	sorted.sort_custom(func(p, q): return p[0] < q[0])
+	for g in sorted:
+		out.append([at, g[0] - g[1] / 2.0])
+		at = g[0] + g[1] / 2.0
+	out.append([at, b])
+	return out.filter(func(s): return s[1] - s[0] > 0.01)
+
+
+func _inner(along_x: bool, fixed: float, a: float, b: float, gaps: Array, c := Color("8b9296")) -> void:
+	for s in _segments(a, b, gaps):
+		var mid: float = (s[0] + s[1]) / 2.0
+		var length: float = s[1] - s[0]
+		if along_x:
+			Mats.add_box(self, Vector3(mid, WALL_LOW / 2, fixed), Vector3(length, WALL_LOW, 0.2), Mats.solid(c))
+			_solid(s[0], fixed - 0.1, s[1], fixed + 0.1)
+		else:
+			Mats.add_box(self, Vector3(fixed, WALL_LOW / 2, mid), Vector3(0.2, WALL_LOW, length), Mats.solid(c))
+			_solid(fixed - 0.1, s[0], fixed + 0.1, s[1])
+
+
+## An enterable building. Low walls always show; the upper shell and roof fade
+## when the player is inside. gaps: {"n"|"s"|"e"|"w": [[centre, width]...]}
+func _enterable(x1: float, z1: float, x2: float, z2: float, h: float, c: Color, gaps: Dictionary, floor_c: Color, lit := 0.35) -> void:
+	_slab(x1, z1, x2, z2, 0.07, Mats.solid(floor_c, 0.5))
+	var mat := Mats.facade(c, true, lit)
+	var shell: Array = []
+	for side in ["n", "s", "e", "w"]:
+		var along_x: bool = side in ["n", "s"]
+		var fixed: float = {"n": z1, "s": z2, "e": x2, "w": x1}[side]
+		var g: Array = gaps.get(side, [])
+		for s in _segments(x1 if along_x else z1, x2 if along_x else z2, g):
+			var mid: float = (s[0] + s[1]) / 2.0
+			var length: float = s[1] - s[0]
+			var low := Vector3(mid, WALL_LOW / 2, fixed) if along_x else Vector3(fixed, WALL_LOW / 2, mid)
+			var size := Vector3(length, WALL_LOW, 0.3) if along_x else Vector3(0.3, WALL_LOW, length)
+			Mats.add_box(self, low, size, mat)
+			var up := low
+			up.y = (WALL_LOW + h) / 2
+			size.y = h - WALL_LOW
+			shell.append(Mats.add_box(self, up, size, mat))
+			if along_x:
+				_solid(s[0], fixed - 0.15, s[1], fixed + 0.15)
+			else:
+				_solid(fixed - 0.15, s[0], fixed + 0.15, s[1])
+		for o in g:
+			var pos := Vector3(o[0], (2.4 + h) / 2, fixed) if along_x else Vector3(fixed, (2.4 + h) / 2, o[0])
+			shell.append(Mats.add_box(self, pos, Vector3(o[1], h - 2.4, 0.3) if along_x else Vector3(0.3, h - 2.4, o[1]), mat))
+	shell.append(Mats.add_box(self, Vector3((x1 + x2) / 2, h, (z1 + z2) / 2), Vector3(x2 - x1 + 0.4, 0.3, z2 - z1 + 0.4), mat))
+	buildings.append({"rect": Rect2(x1, z1, x2 - x1, z2 - z1), "height": h, "meshes": shell, "inside": true, "fade": 1.0})
+
+
+func _door(pos: Vector3, width: float, along_x: bool, tags: Array, label: String) -> Door:
+	var d := Door.new()
+	d.position = pos
+	add_child(d)
+	d.setup(width, along_x, tags, label)
+	doors.append(d)
+	return d
+
+
+func _light(pos: Vector3, c: Color, energy: float, range_: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = c
+	l.light_energy = energy
+	l.omni_range = range_
+	l.omni_attenuation = 1.3
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 55.0
+	l.distance_fade_length = 15.0
+	add_child(l)
+	return l
+
+
+func _lamp(x: float, z: float, toward: Vector2) -> void:
+	Mats.add_box(self, Vector3(x, 2.6, z), Vector3(0.14, 5.2, 0.14), Mats.solid(Color("2c3034")))
+	Mats.add_box(self, Vector3(x + toward.x * 0.8, 5.2, z + toward.y * 0.8), Vector3(0.3 + absf(toward.x) * 1.5, 0.12, 0.3 + absf(toward.y) * 1.5), Mats.glow(Color("ffa04a"), 1.6))
+	var l := _light(Vector3(x + toward.x * 1.3, 4.7, z + toward.y * 1.3), Color("ff9a3d"), 3.6, 15.0)
+	l.omni_attenuation = 0.6   # wide pools rather than hot spots
+	lamps.append(l)
+
+
+func _sign(text: String, pos: Vector3, c: Color, size := 64, yaw := 0.0) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = size
+	l.pixel_size = 0.014
+	l.modulate = c
+	l.outline_size = 10
+	l.outline_modulate = Color(0, 0, 0, 0.8)
+	l.position = pos
+	l.rotation.y = yaw
+	l.double_sided = false
+	add_child(l)
+	return l
+
+
+func _tree(x: float, z: float) -> void:
+	var s := _rng.randf_range(0.8, 1.3)
+	Mats.add_box(self, Vector3(x, 1.4 * s, z), Vector3(0.24, 2.8 * s, 0.24), Mats.solid(Color("2b2420")))
+	for i in 5:
+		var b := Mats.add_box(self, Vector3(x, (2.0 + i * 0.45) * s, z), Vector3(0.1, 1.9 * s, 0.1), Mats.solid(Color("332b27")))
+		b.rotation = Vector3(_rng.randf_range(0.4, 1.0), i * 1.26 + _rng.randf(), 0)
+		b.position += b.basis.y * 0.8
+	_solid(x - 0.2, z - 0.2, x + 0.2, z + 0.2)
+
+
+func _bench(x: float, z: float, along_x := true) -> void:
+	var s := Vector3(1.8, 0.12, 0.5) if along_x else Vector3(0.5, 0.12, 1.8)
+	Mats.add_box(self, Vector3(x, 0.45, z), s, Mats.solid(Color("5b4632")))
+	Mats.add_box(self, Vector3(x, 0.2, z), s * Vector3(0.8, 3.4, 0.6), Mats.solid(Color("3b3d40")))
+
+
+## ------------------------------------------------------------------ districts
+
+func _ground() -> void:
+	_slab(-260, -260, 107, 260, 0.0, Mats.ground(Color("3a3e40"), 0.72))
+	_slab(151, -260, 420, 260, 0.0, Mats.ground(Color("3a3e40"), 0.72))
+	_slab(107, -260, 151, 260, -0.6, Mats.solid(Color("1c2a30"), 0.12))
+	for i in 26:  # drifting ice on the half-frozen Mora
+		var p := Vector3(_rng.randf_range(110, 148), -0.52, _rng.randf_range(-110, 110))
+		var ice := Mats.add_box(self, p, Vector3(_rng.randf_range(3, 9), 0.1, _rng.randf_range(3, 9)), Mats.solid(Color("8fa3ad"), 0.3))
+		ice.rotation.y = _rng.randf() * TAU
+	Mats.add_box(self, Vector3(107, -0.2, 0), Vector3(0.8, 1.6, 260), Mats.solid(Color("55595c")))
+	var walk := Mats.ground(Color("4d5154"), 0.45)
+	var road := Mats.ground(Color("1d2023"), 0.27)
+	for x in [-80.0, 0.0, 80.0]:
+		_slab(x - 8, -78, x + 8, 78, 0.02, walk)
+	for z in [-70.0, 0.0, 70.0]:
+		_slab(-88, z - 8, 88, z + 8, 0.025, walk)
+	for x in [-80.0, 0.0, 80.0]:
+		_slab(x - 5, -75, x + 5, 75, 0.035, road)
+	for z in [-70.0, 0.0, 70.0]:
+		_slab(-85, z - 5, 85, z + 5, 0.04, road)
+	_slab(85, -5, 160, 5, 0.04, road)
+	_slab(88, -7, 160, 7, 0.03, walk)
+	var paint := Mats.solid(Color("8b8f8a"))
+	for x in [-80.0, 0.0, 80.0]:
+		for i in range(-15, 16):
+			if absf(fposmod(i * 4.7 + 35.0, 70.0) - 35.0) > 7.0:
+				_slab(x - 0.08, i * 4.7 - 1, x + 0.08, i * 4.7 + 1, 0.05, paint)
+	for z in [-70.0, 0.0, 70.0]:
+		for i in range(-17, 18):
+			if absf(fposmod(i * 4.7 + 40.0, 80.0) - 40.0) > 7.0:
+				_slab(i * 4.7 - 1, z - 0.08, i * 4.7 + 1, z + 0.08, 0.05, paint)
+	# Crosswalks on every arm of every junction.
+	for x in [-80.0, 0.0, 80.0]:
+		for z in [-70.0, 0.0, 70.0]:
+			for k in range(-4, 5):
+				for side in [-6.4, 6.4]:
+					if absf(x + side) < 84:
+						_slab(x + side - 0.9, z + k - 0.25, x + side + 0.9, z + k + 0.25, 0.052, paint)
+					if absf(z + side) < 75:
+						_slab(x + k - 0.25, z + side - 0.9, x + k + 0.25, z + side + 0.9, 0.052, paint)
+	# World edge.
+	var b := BOUNDS
+	_solid(b.position.x - 2, b.position.y - 2, b.position.x, b.end.y + 2, 6)
+	_solid(b.position.x, b.position.y - 2, b.end.x, b.position.y, 6)
+	_solid(b.position.x, b.end.y, b.end.x, b.end.y + 2, 6)
+	_solid(b.end.x - 0.5, b.position.y, b.end.x + 1, -7, 6)
+	_solid(b.end.x - 0.5, 7, b.end.x + 1, b.end.y, 6)
+	# The bridge to the Blocks: the edge of the map, for now.
+	_solid(111, -7, 113, 7, 6)
+	_solid(106, -7.4, 113, -7, 6)
+	_solid(106, 7, 113, 7.4, 6)
+	for z in [-7.0, 7.0]:
+		Mats.add_box(self, Vector3(130, 0.6, z), Vector3(48, 1.2, 0.3), Mats.solid(Color("5b6064")))
+		for x in [112.0, 130.0, 148.0]:
+			Mats.add_box(self, Vector3(x, 4, z), Vector3(1, 8, 1), Mats.solid(Color("4c5257")))
+	for z in [-3.4, 0.0, 3.4]:
+		Mats.add_box(self, Vector3(111, 0.55, z), Vector3(0.6, 1.1, 2.8), Mats.solid(Color("8a8d8b")))
+	_sign("BRIDGE CLOSED\nBLOCKS: THIS WAY, SOMEDAY", Vector3(110.6, 2.4, 0), Color("ffb14d"), 56, PI / 2)
+
+
+func _campus() -> void:
+	_slab(-72, -62, -8, -8.5, 0.045, Mats.ground(Color("2a2e31"), 0.3))
+	for s in [[-71.5, -61.5, -71.2, -8.8], [-8.8, -61.5, -8.5, -8.8], [-71.5, -61.5, -8.5, -61.2], [-71.5, -8.8, -44.5, -8.5], [-35.5, -8.8, -34.6, -8.5], [-32.8, -8.8, -8.5, -8.5]]:
+		_solid(s[0], s[1], s[2], s[3])
+		Mats.add_box(self, Vector3((s[0] + s[2]) / 2, 0.7, (s[1] + s[3]) / 2), Vector3(maxf(s[2] - s[0], 0.15), 1.4, maxf(s[3] - s[1], 0.15)), Mats.solid(Color("5a666c")))
+	# Vehicle gate: a boom a fast car can break.
+	gate_boom = Node3D.new()
+	gate_boom.position = Vector3(-44.5, 1.0, -8.65)
+	add_child(gate_boom)
+	Mats.add_box(gate_boom, Vector3(4.5, 0, 0), Vector3(9.0, 0.16, 0.16), Mats.solid(Color("d2523a")))
+	_prop(Vector3(-49, 0, -11), Vector3(2.4, 2.6, 2.4), Color("6a7880"))
+	_enterable(-62, -54, -18, -26, 15, Color("71858f"), {"s": [[-40.0, 2.6]]}, Color("7f878b"), 0.18)
+	_sign("MERIDIAN BIOSCIENCES", Vector3(-40, 5.2, -25.7), Color("9fe8d8"), 110)
+	_sign("Caring, professionally.", Vector3(-40, 3.6, -25.7), Color("cfdad8"), 48)
+	_door(Vector3(-40, 0, -26), 2.6, true, ["staff"], "Meridian front door: staff badge")
+	_inner(false, -50, -54, -26, [[-31.0, 1.8], [-45.0, 1.8]])
+	_inner(true, -37, -62, -50, [])
+	_door(Vector3(-50, 0, -31), 1.8, false, [], "Guard room")
+	_door(Vector3(-50, 0, -45), 1.8, false, ["staff"], "Lockers: staff badge")
+	_inner(true, -42, -46, -18, [[-34.0, 2.0]])
+	_inner(false, -46, -54, -42, [])
+	lab_door = _door(Vector3(-34, 0, -42), 2.0, true, ["lab"], "Lab floor: science clearance")
+	_inner(false, -30, -38, -26, [[-32.0, 1.8]])
+	_inner(true, -38, -30, -18, [])
+	# Guard room, lockers, office, lobby
+	_prop(Vector3(-59.6, 0, -28), Vector3(1, 0.8, 2.6), Color("4b3a2c"))
+	Mats.add_box(self, Vector3(-59.7, 1.1, -28), Vector3(0.1, 0.5, 1.6), Mats.glow(Color("7fb8d8"), 1.4))
+	Mats.add_box(self, Vector3(-57.9, 0.3, -29), Vector3(0.7, 0.5, 0.7), Mats.solid(Color("22262a")))
+	for i in 7:
+		_prop(Vector3(-61.4, 0, -52.6 + i * 1.5), Vector3(0.7, 1.9, 1.2), Color("5d7480"))
+	Mats.add_box(self, Vector3(-61.0, 1.2, -46.6), Vector3(0.06, 0.4, 0.4), Mats.glow(Color("ffd27a"), 1.0))
+	_prop(Vector3(-55, 0, -49), Vector3(3, 0.5, 0.7), Color("5b4632"))
+	_prop(Vector3(-24, 0, -30.4), Vector3(3, 0.8, 1.2), Color("5b4632"))
+	Mats.add_box(self, Vector3(-24, 1.1, -30.2), Vector3(1.0, 0.6, 0.08), Mats.glow(Color("8fc9e8"), 1.4))
+	_prop(Vector3(-44, 0, -41.4), Vector3(1.4, 1.7, 0.7), Color("7c2f2a"))
+	_prop(Vector3(-37, 0, -34), Vector3(4, 1.0, 1.2), Color("9aa5a8"))
+	for x in [-48.0, -48.0]:
+		_prop(Vector3(x, 0, -28), Vector3(0.9, 1.1, 0.9), Color("3f5a3c"))
+	# Lab
+	for x in [-42.0, -26.0]:
+		_prop(Vector3(x, 0, -48), Vector3(4, 0.9, 1.4), Color("c3cccf"))
+		Mats.add_box(self, Vector3(x, 1.15, -48), Vector3(3, 0.4, 0.5), Mats.glow(Color("6fe39a"), 0.8))
+	_prop(Vector3(-32, 0, -53), Vector3(3.2, 1.2, 0.8), Color("2f383d"))
+	Mats.add_box(self, Vector3(-32, 1.55, -53.1), Vector3(2.6, 0.9, 0.1), Mats.glow(Color("63e59a"), 1.8))
+	for z in [-52.0, -49.5]:
+		_prop(Vector3(-19.4, 0, z), Vector3(1.6, 2.2, 1.6), Color("43565a"))
+	_light(Vector3(-56, 3, -31), Color("8fb7d6"), 1.6, 9)
+	_light(Vector3(-56, 3, -46), Color("c4d2d8"), 1.6, 9)
+	_light(Vector3(-41, 3.2, -33), Color("dce8ea"), 2.2, 13)
+	_light(Vector3(-24, 3, -32), Color("ffdba8"), 1.8, 9)
+	_light(Vector3(-32, 3.2, -48), Color("7cf0ae"), 2.6, 14)
+	_light(Vector3(-40, 3.4, -23), Color("a8f0e0"), 2.0, 9)
+	for x in [-60.0, -20.0]:
+		_lamp(x, -11, Vector2(0, -1))
+
+
+func _hospital() -> void:
+	_slab(8, -62, 72, -8, 0.045, Mats.ground(Color("34383a"), 0.5))
+	_enterable(16, -54, 60, -26, 18, Color("8d9088"), {"s": [[38.0, 2.6]]}, Color("8f9a94"), 0.5)
+	_sign("VEL UNIVERSITY HOSPITAL", Vector3(38, 5.4, -25.7), Color("ff8c7a"), 100)
+	var front := _door(Vector3(38, 0, -26), 2.6, true, [], "Hospital: restricted, medical staff only")
+	front.hospital_entry = true
+	_inner(true, -40, 16, 60, [[24.0, 1.8], [40.0, 1.8], [54.0, 1.8]])
+	_inner(false, 32, -54, -40, [])
+	_inner(false, 48, -54, -40, [])
+	_door(Vector3(24, 0, -40), 1.8, true, [], "Ward")
+	_door(Vector3(40, 0, -40), 1.8, true, ["medical"], "Operating room: medical staff")
+	_door(Vector3(54, 0, -40), 1.8, true, ["medical", "police"], "Archive: medical staff or police")
+	for x in [19.0, 23.0, 27.0]:
+		_prop(Vector3(x, 0, -51.8), Vector3(1.2, 0.55, 2.4), Color("cfd6d8"))
+		Mats.add_box(self, Vector3(x, 0.62, -52.6), Vector3(0.8, 0.14, 0.5), Mats.solid(Color("eef1f2")))
+	_prop(Vector3(40, 0, -49), Vector3(1.0, 0.9, 2.4), Color("5c9a94"))
+	Mats.add_box(self, Vector3(40, 1.0, -49), Vector3(0.7, 0.2, 1.7), Mats.solid(Color("dfe6e4")))
+	for z in [-52.5, -49.5, -46.5]:
+		_prop(Vector3(50, 0, z), Vector3(2, 1.8, 0.7), Color("6b7276"))
+	_prop(Vector3(56, 0, -53), Vector3(3, 0.8, 1), Color("5b4632"))
+	_prop(Vector3(38, 0, -34), Vector3(5, 1.1, 1.2), Color("b7c2bf"))
+	for x in [20.0, 23.0, 26.0, 52.0, 55.0]:
+		_bench(x, -28.5)
+	_light(Vector3(24, 3, -47), Color("bcd6e0"), 1.5, 11)
+	_light(Vector3(40, 3, -48), Color("e8fff8"), 3.2, 10)
+	_light(Vector3(54, 3, -47), Color("aebfc4"), 1.4, 9)
+	_light(Vector3(26, 3.2, -33), Color("e8efe8"), 2.0, 12)
+	_light(Vector3(48, 3.2, -33), Color("e8efe8"), 2.0, 12)
+	_light(Vector3(38, 3.4, -23), Color("ff9a84"), 2.0, 9)
+	_block(63, -60, 71, -30, 20, Color("6f6a62"))
+	for p in [[12, -20], [12, -34], [12, -50], [66, -20], [64, -12]]:
+		_tree(p[0], p[1])
+
+
+func _southwest() -> void:
+	_slab(-72, 8, -8, 62, 0.045, Mats.ground(Color("3d4040"), 0.55))
+	# Opera House: a landmark that has been about to reopen since 1987.
+	_block(-68, 12, -42, 33, 16, Color("7d705e"), 0.03)
+	Mats.add_box(self, Vector3(-55, 17.5, 22), Vector3(16, 3.4, 13), Mats.solid(Color("5f7a68")))
+	for i in 6:
+		_prop(Vector3(-65 + i * 4, 0, 36), Vector3(1.1, 9, 1.1), Color("9b8e78"))
+	Mats.add_box(self, Vector3(-55, 9.4, 34.8), Vector3(24, 1, 4), Mats.solid(Color("8c7f6a")))
+	_slab(-68, 33, -42, 38.6, 0.16, Mats.solid(Color("807868")))
+	_sign("OPERA: CLOSED FOR RENOVATION", Vector3(-55, 10.9, 37.2), Color("e6d3a0"), 80)
+	# Bar
+	_enterable(-32, 12, -12, 28, 6.5, Color("6b4a3a"), {"n": [[-22.0, 2.2]]}, Color("5a4231"), 0.6)
+	_door(Vector3(-22, 0, 12), 2.2, true, [], "Bar")
+	buildings.back()["extra"] = [_sign("ZLATÁ KRYSA", Vector3(-15, 7.6, 25), Color("ffb84a"), 96, PI / 4)]   # the camera never sees north faces
+	_prop(Vector3(-22, 0, 25), Vector3(12, 1.1, 0.9), Color("6b4a2c"))
+	for x in [-29.0, -25.0, -18.0, -15.0]:
+		_prop(Vector3(x, 0, 17.5), Vector3(1.2, 0.75, 1.2), Color("4c3524"))
+	Mats.add_box(self, Vector3(-22, 1.6, 27.6), Vector3(12, 0.5, 0.2), Mats.glow(Color("e08a35"), 1.2))
+	_light(Vector3(-27, 3, 19), Color("ff9d4a"), 2.4, 10)
+	_light(Vector3(-17, 3, 21), Color("ff8a3a"), 2.4, 10)
+	_light(Vector3(-22, 3.2, 9.5), Color("ffb84a"), 1.8, 7)
+	_block(-32, 33, -12, 41, 21, Color("66706f"))
+	# Square with the monument nobody can explain
+	_slab(-68, 42, -12, 61, 0.07, Mats.ground(Color("575a5a"), 0.4))
+	_prop(Vector3(-42, 0, 51), Vector3(5, 1.2, 5), Color("6b6e6e"))
+	var m := Mats.add_box(self, Vector3(-42, 6, 51), Vector3(1.6, 10, 1.6), Mats.solid(Color("7c8080")))
+	m.rotation = Vector3(0.08, 0.7, 0.1)
+	var ring := Mats.add_box(self, Vector3(-42, 9, 51), Vector3(6, 0.7, 0.7), Mats.solid(Color("8f5f3a"), 0.4))
+	ring.rotation = Vector3(0, 0.5, 0.5)
+	for p in [[-52, 46], [-34, 46], [-52, 57], [-34, 57]]:
+		_bench(p[0], p[1])
+	for p in [[-64, 45], [-64, 52], [-64, 59], [-58, 59], [-26, 45], [-28, 60], [-46, 60]]:
+		_tree(p[0], p[1])
+	_prop(Vector3(-18, 0, 55), Vector3(4, 2.7, 3), Color("3f6b68"))
+	Mats.add_box(self, Vector3(-20.1, 1.6, 55), Vector3(0.1, 0.9, 2.2), Mats.glow(Color("ffd08a"), 1.4))
+	_sign("KIOSK", Vector3(-17.5, 3.3, 56.6), Color("ffe0a0"), 60, PI / 4)
+	_light(Vector3(-22, 2.6, 55), Color("ffc47a"), 2.0, 7)
+	_lamp(-47, 51, Vector2(1, 0))
+	_lamp(-37, 51, Vector2(-1, 0))
+
+
+func _southeast() -> void:
+	_slab(8, 8, 72, 62, 0.045, Mats.ground(Color("383c3d"), 0.5))
+	# Petrol station
+	_slab(36, 10, 70, 27, 0.06, Mats.ground(Color("2d3032"), 0.18))
+	var canopy := Mats.add_box(self, Vector3(49, 5, 18), Vector3(16, 0.6, 11), Mats.facade(Color("b8c4c0"), false))
+	var trim := Mats.add_box(self, Vector3(49, 5, 18), Vector3(16.3, 0.35, 11.3), Mats.glow(Color("ff5a3c"), 1.4))
+	buildings.append({"rect": Rect2(41, 12.5, 16, 11), "height": 5.4, "meshes": [canopy], "extra": [trim], "inside": false, "canopy": true, "fade": 1.0})
+	for x in [45.0, 53.0]:
+		_prop(Vector3(x, 0, 18), Vector3(0.9, 1.7, 1.6), Color("d8503a"))
+		_prop(Vector3(x, 0, 21.8), Vector3(0.4, 5, 0.4), Color("9aa2a0"))
+	_block(60, 13, 70, 25, 4.5, Color("a39a86"), 0.95)
+	_sign("DRUŽBA PETROL", Vector3(65, 5.6, 25), Color("ff7a5a"), 90, PI / 4)
+	_light(Vector3(45, 4.3, 17), Color("fff0d8"), 3.2, 11)
+	_light(Vector3(54, 4.3, 18), Color("fff0d8"), 3.2, 11)
+	# Payphone
+	_prop(Vector3(28, 0, 10.6), Vector3(1.0, 2.3, 0.8), Color("35506b"))
+	Mats.add_box(self, Vector3(28, 1.4, 10.15), Vector3(0.6, 0.8, 0.06), Mats.glow(Color("9fd0ff"), 1.2))
+	_light(Vector3(28, 2.4, 9.2), Color("9fd0ff"), 1.8, 5)
+	# Police station
+	_enterable(12, 40, 34, 58, 9, Color("5c6675"), {"s": [[22.0, 2.4]]}, Color("6b6f70"), 0.5)
+	_door(Vector3(22, 0, 58), 2.4, true, [], "Police station")
+	_sign("POLICIJA", Vector3(22, 3.8, 58.4), Color("8fb8ff"), 96)
+	_prop(Vector3(22, 0, 51.5), Vector3(6, 1.1, 0.9), Color("4b4f55"))
+	_prop(Vector3(20, 0, 43.4), Vector3(2.6, 0.8, 1.2), Color("5b4632"))
+	_prop(Vector3(26, 0, 43.4), Vector3(2.6, 0.8, 1.2), Color("5b4632"))
+	_inner(false, 29, 40, 48, [])
+	_inner(true, 48, 29, 34, [[31.5, 1.6]])
+	_light(Vector3(19, 3, 47), Color("cfdcea"), 2.0, 12)
+	_light(Vector3(28, 3, 54), Color("cfdcea"), 1.6, 10)
+	_light(Vector3(22, 3.2, 60.5), Color("8fb8ff"), 2.0, 7)
+	_block(42, 34, 70, 44, 24, Color("70695f"))
+	_block(56, 48, 70, 60, 18, Color("5f6a6c"))
+	_block(10, 14, 23, 30, 15, Color("76705f"))
+	for p in [[27, 22], [32, 30], [38, 31], [47, 50], [51, 55], [10, 35]]:
+		_tree(p[0], p[1])
+
+
+func _outskirts() -> void:
+	var greys := [Color("6a6f70"), Color("5d6668"), Color("746e64"), Color("586064"), Color("6e6258")]
+	var i := 0
+	for r in [[-108, -99, -72, -83], [-66, -99, -34, -83], [-28, -99, 2, -84], [10, -99, 44, -83], [52, -99, 84, -83],
+			[-111, -78, -92, -44], [-111, -36, -92, -8], [-111, 6, -92, 34], [-111, 42, -92, 76], [-108, 83, -74, 98]]:
+		_block(r[0], r[1], r[2], r[3], 20.0 + (i * 7) % 13, greys[i % greys.size()])
+		i += 1
+	# Panel blocks beyond the fog, so the city does not end
+	for x in range(-170, -120, 24):
+		for z in range(-120, 121, 34):
+			Mats.add_box(self, Vector3(x, 14, z), Vector3(12, 28, 24), Mats.facade(greys[(x + z) & 3], true, 0.25))
+	for z in range(-120, 121, 40):
+		Mats.add_box(self, Vector3(172, 15, z), Vector3(14, 30, 28), Mats.facade(greys[z & 3], true, 0.25))
+	# Park
+	for k in 22:
+		var p := Vector2(_rng.randf_range(-68, 20), _rng.randf_range(82, 99))
+		_tree(p.x, p.y)
+	# Cemetery
+	for s in [[28, 80, 48.5, 80.3], [51.5, 80, 78, 80.3], [28, 80, 28.3, 101], [77.7, 80, 78, 101]]:
+		_solid(s[0], s[1], s[2], s[3])
+		Mats.add_box(self, Vector3((s[0] + s[2]) / 2, 0.6, (s[1] + s[3]) / 2), Vector3(s[2] - s[0], 1.2, s[3] - s[1]), Mats.solid(Color("2d3133")))
+	_sign("SARNOV CEMETERY", Vector3(50, 3.2, 80.4), Color("c9cfd2"), 64, PI / 4)
+	for gx in range(32, 77, 5):
+		for gz in [86, 91, 97]:
+			if absi(gx - 50) < 3:
+				continue
+			var stone := Mats.add_box(self, Vector3(gx, 0.45, gz), Vector3(0.8, 0.9 + _rng.randf() * 0.5, 0.2), Mats.solid(Color("72787b")))
+			stone.rotation.z = _rng.randf_range(-0.08, 0.08)
+			_solid(gx - 0.4, gz - 0.15, gx + 0.4, gz + 0.15)
+	var birch := Mats.add_box(self, Vector3(64.5, 2.5, 90), Vector3(0.3, 5, 0.3), Mats.solid(Color("dcdcd2")))
+	birch.rotation.z = 0.05
+	_solid(64.3, 89.8, 64.7, 90.2)
+	_light(Vector3(62, 1.2, 92), Color("ffb36b"), 1.4, 5)
+	_lamp(50, 83, Vector2(0, 1))
+	# Embankment
+	for z in range(-70, 90, 13):
+		if absi(z) > 10:
+			_tree(98, z)
+	for z in [-30, 30]:
+		_bench(103, z, false)
+	# Overhead heating pipes along the north street
+	for z in [-80.6, -81.4]:
+		Mats.add_box(self, Vector3(0, 3.6, z), Vector3(170, 0.5, 0.5), Mats.solid(Color("8a8f8c"), 0.5))
+
+
+func _basement() -> void:
+	var o := BASE
+	var g := Color("3e474a")
+	_slab(o.x - 20, -12, o.x + 12, 12, 0.03, Mats.solid(Color("2e3436"), 0.6))
+	_inner(true, -12, o.x - 20, o.x + 12, [], g)
+	_inner(true, 12, o.x - 20, o.x + 12, [], g)
+	_inner(false, o.x - 20, -12, 12, [], g)
+	_inner(false, o.x + 12, -12, 12, [], g)
+	_inner(false, o.x - 12, -12, -3, [[-6.0, 0.6]], g)
+	_inner(true, -3, o.x - 20, o.x + 12, [[o.x + 9.5, 0.6]], g)
+	# Cages
+	for i in 4:
+		for k in 2:
+			_prop(Vector3(o.x - 18.6 + i * 1.7, 0, -11.2), Vector3(1.3, 0.7 + k * 0.7, 0.9), Color("59656a"), k == 0)
+	_light(o + Vector3(-16, 2.6, -8), Color("7fe0a0"), 1.5, 8)
+	# Storage corridor, with cover along the north wall
+	for p in [[-9.5, -10.8, 1.6], [-5, -10.6, 2.2], [0, -10.8, 1.6], [4.6, -10.6, 2.0], [-3, -4.2, 1.4], [3.2, -4.2, 1.6]]:
+		_prop(Vector3(o.x + p[0], 0, p[1]), Vector3(p[2], 1.0, 1.2), Color("5b4c3a"))
+	_light(o + Vector3(-6, 2.8, -7.5), Color("c8d6c8"), 1.6, 9)
+	_light(o + Vector3(5, 2.8, -7.5), Color("c8d6c8"), 1.4, 9)
+	# Boiler room
+	for p in [[6, 4, 3.4], [-1, 7, 3.4], [-8, 2.5, 3.0]]:
+		_prop(Vector3(o.x + p[0], 0, p[1]), Vector3(p[2], 1.5, p[2]), Color("5f4438"))
+		Mats.add_box(self, Vector3(o.x + p[0], 0.7, p[1] + p[2] / 2 + 0.03), Vector3(0.9, 0.4, 0.06), Mats.glow(Color("ff6a2a"), 2.2))
+	for z in [-1.8, 0.4, 10.8]:
+		Mats.add_box(self, Vector3(o.x - 4, 1.2, z), Vector3(31, 0.35, 0.35), Mats.solid(Color("7a5a48"), 0.5))
+	_light(o + Vector3(6, 2.4, 7), Color("ff7a3a"), 2.0, 9)
+	_light(o + Vector3(-5, 2.4, 7), Color("ff7a3a"), 1.8, 9)
+	_light(o + Vector3(-17, 2.4, 9), Color("a0d8ff"), 2.2, 7)
+	Mats.add_box(self, o + Vector3(-18.8, 0.5, 9), Vector3(0.9, 1.0, 1.2), Mats.solid(Color("15191b")))
+	_sign("B2  ANIMAL STORAGE", o + Vector3(-16, 1.6, -11.8), Color("8fd6a8"), 34)
+
+
+func _street_furniture() -> void:
+	for x in [-62.0, -38.0, -14.0, 18.0, 42.0, 64.0]:
+		for z in [-70.0, 0.0, 70.0]:
+			_lamp(x, z + 7.4, Vector2(0, -1))
+	for z in [-50.0, -26.0, 26.0, 50.0]:
+		for x in [-80.0, 0.0, 80.0]:
+			_lamp(x + 7.4, z, Vector2(-1, 0))
+	grates = [Vector3(-12, 0, -10.5), Vector3(14, 0, -22), Vector3(-36, 0, 30), Vector3(36, 0, 36), Vector3(24, 0, 84), Vector3(90, 0, -20)]
+	for g in grates:
+		_slab(g.x - 0.6, g.z - 0.6, g.x + 0.6, g.z + 0.6, 0.09, Mats.solid(Color("101315"), 0.4))
+		for k in range(-2, 3):
+			_slab(g.x - 0.6, g.z + k * 0.22 - 0.05, g.x + 0.6, g.z + k * 0.22 + 0.05, 0.11, Mats.solid(Color("6b7074"), 0.4))
+	for p in [Vector3(66, 0, -8.2), Vector3(-12, 0, 63.8)]:  # tram and bus shelters
+		Mats.add_box(self, p + Vector3(0, 2.5, 0), Vector3(4.4, 0.12, 1.6), Mats.solid(Color("3d5966")))
+		Mats.add_box(self, p + Vector3(0, 1.3, -0.7 if p.z < 0 else 0.7) + Vector3.ZERO, Vector3(4.2, 2.4, 0.08), Mats.solid(Color("7d99a5"), 0.2))
+	_sign("TRAM 9  ·  DELAYED", Vector3(66, 3.0, -8.2), Color("ffd27a"), 44)
+
+
+func _define_places() -> void:
+	var o := BASE
+	places = {
+		"rat_start": o + Vector3(-15.5, 0, -6), "tech_a": o + Vector3(-9, 0, -7.4), "tech_b": o + Vector3(9, 0, -7.4),
+		"shaft": o + Vector3(-17.6, 0, 9), "vent_out": Vector3(-60.4, 0, -35.8),
+		"guard_chair": Vector3(-57.8, 0, -29), "locker": Vector3(-60.4, 0, -46.6),
+		"okafor_desk": Vector3(-24, 0, -32), "coffee": Vector3(-44, 0, -40.2), "lab_bench": Vector3(-38, 0, -45.6),
+		"terminal": Vector3(-32, 0, -51.8), "hunter_spawn": Vector3(-20.5, 0, -45), "assistant": Vector3(-34, 0, -31),
+		"gate": Vector3(-40, 0, -6), "campus_car": Vector3(-46, 0, -19), "campus_car2": Vector3(-30, 0, -19),
+		"petrol": Vector3(49, 0, 15), "petrol2": Vector3(57.8, 0, 15.5), "payphone": Vector3(28, 0, 9.3),
+		"bus_stop": Vector3(66, 0, -8), "bus_stop2": Vector3(-12, 0, 63.6), "kiosk": Vector3(-21.4, 0, 55),
+		"hosp_lobby": Vector3(38, 0, -36), "hosp_lobby2": Vector3(45, 0, -31), "ward": Vector3(23, 0, -48),
+		"bed1": Vector3(19, 0, -50.9), "bed2": Vector3(23, 0, -50.9), "bed3": Vector3(27, 0, -50.9),
+		"hosp_door_out": Vector3(42, 0, -23), "hosp_door_out2": Vector3(33, 0, -22),
+		"or_table": Vector3(41.4, 0, -49), "archive": Vector3(54, 0, -51.4),
+		"bar_stool": Vector3(-24, 0, 23.8), "bar_table": Vector3(-16.6, 0, 19), "bar_table2": Vector3(-27, 0, 18.8), "barkeep": Vector3(-20, 0, 26.4), "bar_door": Vector3(-19, 0, 9.4),
+		"police_desk": Vector3(20, 0, 45), "police_desk2": Vector3(26, 0, 45), "police_smoke": Vector3(26, 0, 60.4),
+		"square_bench1": Vector3(-34, 0, 45.9), "square_bench2": Vector3(-52, 0, 45.9), "square_bench3": Vector3(-52, 0, 56.9),
+		"monument": Vector3(-38, 0, 52), "opera_steps": Vector3(-49, 0, 37.6), "grave": Vector3(62, 0, 92.6),
+		"cemetery_gate": Vector3(50, 0, 78), "bridge": Vector3(106, 0, 0),
+	}
+
+
+func _bake() -> void:
+	var b := BOUNDS
+	for r in [Rect2(b.position.x, b.position.y, b.size.x + 5, b.size.y), Rect2(BASE.x - 20, -12, 32, 24)]:
+		_source.add_faces(PackedVector3Array([
+			Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.position.y), Vector3(r.end.x, 0, r.end.y),
+			Vector3(r.position.x, 0, r.position.y), Vector3(r.end.x, 0, r.end.y), Vector3(r.position.x, 0, r.end.y)]), Transform3D.IDENTITY)
+	var nm := NavigationMesh.new()
+	nm.cell_size = 0.25
+	nm.cell_height = 0.25
+	nm.agent_radius = 0.5
+	nm.agent_height = 1.75
+	NavigationServer3D.bake_from_source_geometry_data(nm, _source)
+	_region = NavigationRegion3D.new()
+	_region.navigation_mesh = nm
+	# Build the map now rather than on a worker thread: a game started before the
+	# thread finished would have no paths and snap people to the origin.
+	var map := get_world_3d().navigation_map
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(_region.get_rid(), false)
+	add_child(_region)
+	NavigationServer3D.map_force_update(map)
+	if snap(walk_node(5, 5)).distance_to(walk_node(5, 5)) > 1.0:
+		push_error("Navigation map is not ready after the bake")
+
+
+## ------------------------------------------------------------------- runtime
+
+func _process(delta: float) -> void:
+	_fade_buildings(delta)
+	if gate_boom and not gate_broken:
+		_check_gate()
+
+
+func _fade_buildings(delta: float) -> void:
+	if Game.player == null or Game.camera == null or Game.player.body == null:
+		return
+	var target := Game.player.focus_position()
+	var cam := Game.camera.cam.global_position
+	var flat := Vector2(target.x, target.z)
+	for b in buildings:
+		var want := 1.0
+		if b.inside and b.rect.has_point(flat):
+			want = 0.0
+		else:
+			var box := AABB(Vector3(b.rect.position.x, 0, b.rect.position.y), Vector3(b.rect.size.x, b.height, b.rect.size.y)).grow(0.6)
+			if b.has("canopy"):
+				box = AABB(Vector3(b.rect.position.x, 4.6, b.rect.position.y), Vector3(b.rect.size.x, 1.0, b.rect.size.y)).grow(1.5)
+			if box.intersects_segment(cam, target + Vector3(0, 0.8, 0)):
+				want = 0.0   # solid blocks keep a low stump, so you still see the footprint
+		if b.fade == want:
+			continue
+		b.fade = move_toward(b.fade, want, delta / maxf(Engine.time_scale, 0.05) * 4.0)
+		for m: MeshInstance3D in b.meshes:
+			m.visible = b.fade > 0.01 or b.has("stump")
+			m.set_instance_shader_parameter("fade", b.fade)
+		for m: Node3D in b.get("extra", []):
+			m.visible = b.fade > 0.5
+
+
+func _check_gate() -> void:
+	for c in Game.cars:
+		if absf(c.global_position.x + 40) < 5.0 and absf(c.global_position.z + 8.65) < 3.0:
+			if c.speed_abs() > 4.0:
+				gate_broken = true
+				Sfx.play_at("crash", c.global_position)
+				var tw := create_tween().set_parallel()
+				tw.tween_property(gate_boom, "position", gate_boom.position + Vector3(3, 1.5, 7), 0.6)
+				tw.tween_property(gate_boom, "rotation", Vector3(0.4, 2.6, 1.2), 0.6)
+				tw.chain().tween_property(gate_boom, "position:y", 0.1, 0.25)
+			return
